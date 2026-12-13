@@ -1,0 +1,147 @@
+import math;
+import render;
+import rk from "../src/RenderKit";
+import map from "./Map";
+import core from "../fw/core";
+
+// Reuse render objects as the camera moves and effects come and go.
+class Pool {
+    var meshes:Array<rk.Mesh> = [];
+    var root=rk.Group();
+    var app:rk.Application;
+    var quad:rk.Mesh;
+    var shader="";
+    var used=0;
+    def Pool(app:rk.Application,quad:rk.Mesh,file:string) {
+        this.app=app; this.quad=quad; this.shader=file;
+    }
+    def Reset() {
+        for(var i=0;i<this.used;i+=1) { this.meshes[i].Visible=false; }
+        this.used=0;
+    }
+    def Next() {
+        if(this.used==this.meshes.Length) {
+            var mat=this.app.Assets.LoadFragment(this.shader);
+            mat.AlphaMode="BLEND";
+            var mesh=rk.Mesh(this.quad.Geometry,mat);
+            this.meshes.Add(mesh);
+            this.root.Add(mesh);
+        }
+        var m=this.meshes[this.used]; this.used+=1;
+        m.Visible=true;
+        return m;
+    }
+}
+
+export class WorldArt {
+    var sprites:Pool; var shadows:Pool; var platforms:Pool;
+    var atlas:render.Texture; var halo:render.Texture;
+    var room:map.Room;
+    var center=0; var sn=0; var cs=0; var pitch=0; var distance=0;
+    var cameraX=0; var cameraLift=0; var active=false;
+    var y=0; var z=0; var factor=1; var base=0;
+
+    def WorldArt(app:rk.Application,quad:rk.Mesh,atlas:render.Texture,halo:render.Texture,
+                 pitch:number,center:number,distance:number) {
+        this.atlas=atlas; this.halo=halo;
+        this.sprites=Pool(app,quad,"WorldSprite.hlsl");
+        this.shadows=Pool(app,quad,"FloorShadow.hlsl");
+        this.platforms=Pool(app,quad,"FloorShadow.hlsl");
+        this.pitch=pitch; this.center=center; this.distance=distance;
+        this.sn=math.Sin(pitch); this.cs=math.Cos(pitch);
+    }
+
+    def Begin(scene:rk.Scene,r:map.Room,cam:number) {
+        this.cameraX=cam+320; this.active=true;
+        this.sprites.Reset(); this.shadows.Reset();
+        if(this.room==r) { return; }
+        this.room=r;
+        scene.Add(this.platforms.root);
+        scene.Add(this.shadows.root);
+        scene.Add(this.sprites.root);
+        this.platforms.Reset();
+        for(var i=0;i<r.floor.Length;i+=1) {
+            var source=r.floor[i];
+            if(source.stone) { continue; }
+            for(var j=0;j<r.floor.Length;j+=1) {
+                var ground=r.floor[j];
+                var gap=ground.y-source.y;
+                if(gap<=0) { continue; }
+                // Project along a fixed light direction. Greater separation
+                // produces a wider penumbra and less dense shadow.
+                this.Shade(ground,(source.x+source.end)/2+gap*0.24,
+                    (source.farZ+source.nearZ)/2+gap*0.24,
+                    (source.end-source.x)/2,(source.nearZ-source.farZ)/2,
+                    2+gap*0.095,math.Max(0.26,0.57-gap*0.0016),false);
+            }
+        }
+    }
+
+    def Shade(p:map.Ledge,x:number,z:number,rx:number,rz:number,
+              spread:number,density:number,contact:bool) {
+        var left=math.Max(p.x,x-rx-spread); var right=math.Min(p.end,x+rx+spread);
+        var far=math.Max(p.farZ,z-rz-spread); var near=math.Min(p.nearZ,z+rz+spread);
+        if(right<=left || near<=far) { return; }
+        var pool=this.platforms; var kind=0;
+        if(contact) { pool=this.shadows; kind=1; }
+        var m=pool.Next();
+        m.Position=math.Vec3.Create((left+right)/2,this.center-p.y+0.25+kind*0.1,(far+near)/2);
+        m.Scale=math.Vec3.Create(right-left,near-far,1);
+        m.Rotation=math.Vec3.Create(-math.Pi/2,0,0);
+        var mat=m.Surface as rk.ShaderMaterial;
+        mat.SetVec4("u_footprint",x,z,rx,rz);
+        mat.SetVec4("u_penumbra",spread,density,kind);
+    }
+
+    def Contact(x:number,y:number,z:number,width:number) {
+        var below=-1;
+        for(var i=0;i<this.room.floor.Length;i+=1) {
+            var p=this.room.floor[i];
+            if(p.y>=y && x>=p.x && x<=p.end && z>=p.farZ && z<=p.nearZ &&
+                (below<0 || p.y<this.room.floor[below].y)) { below=i; }
+        }
+        if(below<0) { return; }
+        var floor=this.room.floor[below];
+        var height=floor.y-y;
+        var radius=width*0.69+height*0.035;
+        this.Shade(floor,x,z,radius,radius*0.57,8,math.Max(0.36,0.85-height*0.004),true);
+    }
+
+    // Upright actors stay at their actual Z from head to toe. Tilting this
+    // plane towards the camera would tuck the head back under a ledge when
+    // the feet have already cleared its front edge.
+    def Body(frame:number,x:number,y:number,z:number,size:number,tint:core.Color=null) {
+        var m=this.sprites.Next();
+        var height=size*1.05;
+        m.Position=math.Vec3.Create(x,this.center-y+42*height,z);
+        m.Rotation=math.Vec3.Zero();
+        m.Scale=math.Vec3.Create(96*size,96*height,1);
+        var mat=m.Surface as rk.ShaderMaterial;
+        mat.AlphaMode="MASK";
+        mat.Map=this.atlas; mat.SetVec4("u_cell",frame);
+        mat.Color=math.Vec3.One(); mat.Opacity=1;
+        if(tint!=null) { mat.Color=math.Vec3.Create(tint.R,tint.G,tint.B); }
+    }
+
+    // Effects and icons face the camera at the depth of their anchor.
+    def Anchor(y:number,z:number) {
+        this.y=y; this.z=z;
+        this.factor=(this.distance+(y+this.cameraLift-this.center)*this.sn-z*this.cs)/this.distance;
+        this.base=180+((y+this.cameraLift-this.center)*this.cs+z*this.sn)/this.factor;
+    }
+    def Quad(frame:number,cx:number,cy:number,width:number,height:number,tint:core.Color=null) {
+        if(cx+width/2<0 || cx-width/2>640 || cy+height/2<0 || cy-height/2>360) { return; }
+        var m=this.sprites.Next();
+        var lift=(this.base-cy)*this.factor;
+        m.Position=math.Vec3.Create(this.cameraX+(cx-320)*this.factor,
+            this.center-this.y+lift*this.cs,this.z-lift*this.sn);
+        m.Rotation=math.Vec3.Create(-this.pitch,0,0);
+        m.Scale=math.Vec3.Create(width*this.factor,height*this.factor,1);
+        var mat=m.Surface as rk.ShaderMaterial;
+        mat.AlphaMode="BLEND";
+        mat.Map=this.atlas; if(frame<0) { mat.Map=this.halo; }
+        mat.SetVec4("u_cell",frame);
+        mat.Color=math.Vec3.One(); mat.Opacity=1;
+        if(tint!=null) { mat.Color=math.Vec3.Create(tint.R,tint.G,tint.B); mat.Opacity=tint.A; }
+    }
+}

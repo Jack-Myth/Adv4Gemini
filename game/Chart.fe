@@ -1,0 +1,192 @@
+import math;
+import text;
+import map from "./Map";
+import w from "./World";
+
+// A map page contains only discovered nodes. Source room IDs remain in
+// the save file, so relaying out a region never invalidates exploration.
+export class Point {
+    var room:map.Room;
+    var name=""; var region=0; var gx=0; var gy=0; var x=0; var y=0;
+    var count=1; var here=false; var seat=false; var boss=-1; var cleared=false;
+    var neighbors=""; var exits=0;
+    def Point(r:map.Room) {
+        this.room=r; this.name=r.name; this.region=r.region;
+        this.gx=r.gridX; this.gy=r.gridY;
+    }
+}
+export class Link {
+    var a=0; var b=0; var locked=false; var portal=false;
+    def Link(a:number,b:number,locked:bool,portal:bool) {
+        this.a=a; this.b=b; this.locked=locked; this.portal=portal;
+    }
+}
+export class Chart {
+    var open=false; var zoom=1; var region=0; var focus=0; var current=0;
+    var points:Array<Point> = []; var links:Array<Link> = [];
+    var scale=1; var width=86; var height=42; var clock=0;
+    var explored=0; var heading=""; var sub="";
+    var dragging=false; var scrollX=0; var scrollY=0; var maxX=0; var maxY=0;
+    def Index(r:map.Room) {
+        for(var i=0;i<this.points.Length;i+=1) {
+            var p=this.points[i];
+            if(this.zoom==0 && p.region==r.region) { return i; }
+            if(this.zoom>0 && p.room.id==r.id) { return i; }
+        }
+        return -1;
+    }
+    def Connect(a:number,b:number,locked:bool,portal:bool) {
+        if(a==b || b<0) { return; }
+        for(var i=0;i<this.links.Length;i+=1) {
+            var e=this.links[i];
+            if((e.a==a && e.b==b) || (e.a==b && e.b==a)) {
+                e.locked=e.locked || locked; e.portal=e.portal || portal; return;
+            }
+        }
+        this.links.Add(Link(a,b,locked,portal));
+    }
+    def Build(g:w.World,target:map.Room) {
+        this.region=target.region; this.focus=0; this.current=-1; this.explored=0;
+        this.points.SetLength(0); this.links.SetLength(0);
+        var atlas=g.atlas;
+        for(var i=0;i<atlas.rooms.Length;i+=1) {
+            var r=atlas.rooms[i];
+            if(!g.visited.Contains(r.id)) { continue; }
+            this.explored+=1;
+            if(this.zoom>0 && r.region!=this.region) { continue; }
+            var idx=this.Index(r);
+            if(idx<0) {
+                var p=Point(r); idx=this.points.Length;
+                if(this.zoom==0) {
+                    var zone=atlas.regions[r.region];
+                    p.name=zone.name; p.gx=zone.x; p.gy=zone.y;
+                } else {
+                    p.seat=g.stops.Contains(r.id);
+                    for(var j=0;j<r.mobs.Length;j+=1) {
+                        var e=r.mobs[j];
+                        if(e.boss) { p.boss=e.kind; p.cleared=g.defeated.Contains(e.id); break; }
+                    }
+                }
+                this.points.Add(p);
+            } else { this.points[idx].count+=1; }
+            if(r.id==target.id) { this.focus=idx; }
+            if(r.id==g.room.id) {
+                this.current=idx; this.points[idx].here=true;
+                this.points[idx].room=r;
+            }
+        }
+        for(var i=0;i<atlas.rooms.Length;i+=1) {
+            var r=atlas.rooms[i];
+            if(!g.visited.Contains(r.id)) { continue; }
+            var a=this.Index(r); if(a<0) { continue; }
+            for(var j=0;j<r.doors.Length;j+=1) {
+                var d=r.doors[j];
+                if(!g.visited.Contains(d.to)) { continue; }
+                this.points[a].exits+=1;
+                var dest=atlas.Find(d.to); var b=this.Index(dest);
+                var locked=d.lock!="" && !g.defeated.Contains(d.lock);
+                if(this.zoom!=0 && b<0) {
+                    var p=this.points[a];
+                    if(p.neighbors!="") { p.neighbors+="  /  "; }
+                    p.neighbors+=atlas.regions[dest.region].name;
+                    if(locked) { p.neighbors+="（锁定）"; }
+                } else { this.Connect(a,b,locked,d.side=="up"); }
+            }
+        }
+        this.heading=atlas.regions[this.region].name;
+        this.sub="已探索  "+text.FormatInt(this.points.Length)+" 间";
+        if(this.zoom==0) {
+            this.heading="世界全图";
+            this.sub="已探索  "+text.FormatInt(this.points.Length)+" 个大关  ·  "+text.FormatInt(this.explored)+" 间";
+        }
+        this.Layout();
+    }
+    def Layout() {
+        var left=99999; var right=-99999; var top=99999; var bottom=-99999;
+        for(var i=0;i<this.points.Length;i+=1) {
+            var p=this.points[i];
+            left=math.Min(left,p.gx); right=math.Max(right,p.gx);
+            top=math.Min(top,p.gy); bottom=math.Max(bottom,p.gy);
+        }
+        this.scale=1+math.Max(0,this.zoom-1)*0.42;
+        var dx=101*this.scale; var dy=70*this.scale;
+        this.width=84*this.scale; this.height=42*this.scale;
+        if(this.zoom==0) { dx=149; dy=105; this.width=123; this.height=73; }
+        var midX=(left+right)/2; var midY=(top+bottom)/2;
+        var focus=this.points[this.focus];
+        this.maxX=math.Max(0,(right-left)*dx/2+this.width/2-292);
+        this.maxY=math.Max(0,(bottom-top)*dy/2+this.height/2-92);
+        this.scrollX=math.Clamp((midX-focus.gx)*dx,-this.maxX,this.maxX);
+        this.scrollY=math.Clamp((midY-focus.gy)*dy,-this.maxY,this.maxY);
+        for(var i=0;i<this.points.Length;i+=1) {
+            var p=this.points[i];
+            p.x=math.Round(320+(p.gx-midX)*dx+this.scrollX);
+            p.y=math.Round(161+(p.gy-midY)*dy+this.scrollY);
+        }
+    }
+    def Pan(dx:number,dy:number) {
+        var x=math.Clamp(this.scrollX+dx,-this.maxX,this.maxX);
+        var y=math.Clamp(this.scrollY+dy,-this.maxY,this.maxY);
+        for(var i=0;i<this.points.Length;i+=1) {
+            this.points[i].x+=x-this.scrollX;
+            this.points[i].y+=y-this.scrollY;
+        }
+        this.scrollX=x; this.scrollY=y;
+    }
+    def Locate(g:w.World) {
+        this.dragging=false;
+        this.zoom=1; this.open=true; this.Build(g,g.room);
+    }
+    def Zoom(g:w.World,delta:number) {
+        var next=math.Clamp(this.zoom+delta,0,3);
+        if(next==this.zoom) { return; }
+        var r=this.points[this.focus].room;
+        var rebuild=this.zoom==0 || next==0;
+        this.zoom=next;
+        if(rebuild) { this.Build(g,r); }
+        else { this.Layout(); }
+    }
+    def Move(dx:number,dy:number) {
+        var origin=this.points[this.focus]; var best=999999; var at=this.focus;
+        for(var i=0;i<this.points.Length;i+=1) {
+            var p=this.points[i]; var x=p.gx-origin.gx; var y=p.gy-origin.gy;
+            var forward=x*dx+y*dy;
+            if(forward<=0) { continue; }
+            var score=forward+math.Abs(x*dy-y*dx)*1.6;
+            if(score<best) { best=score; at=i; }
+        }
+        this.focus=at; this.Layout();
+    }
+    def Key(g:w.World,key:string,keys:Array<string>) {
+        if(key=="Escape" || key==keys[11]) { this.open=false; }
+        else if(key==keys[4] || key=="Return" || key=="Enter") { this.Zoom(g,1); }
+        else if(key==keys[5] || key=="Backspace") { this.Zoom(g,-1); }
+        else if(key==keys[10] || key=="Home") { this.Locate(g); }
+        else if(key==keys[0] || key=="Left") { this.Move(-1,0); }
+        else if(key==keys[1] || key=="Right") { this.Move(1,0); }
+        else if(key==keys[2] || key=="Up") { this.Move(0,-1); }
+        else if(key==keys[3] || key=="Down") { this.Move(0,1); }
+    }
+    def Hit(x:number,y:number) {
+        if(x<12 || x>628 || y<53 || y>270) { return -1; }
+        for(var i=0;i<this.points.Length;i+=1) {
+            var p=this.points[i];
+            if(math.Abs(x-p.x)<=this.width/2 && math.Abs(y-p.y)<=this.height/2) { return i; }
+        }
+        return -1;
+    }
+    def Click(g:w.World,x:number,y:number) {
+        if(y>=14 && y<=44) {
+            if(x>=578 && x<=618) { this.open=false; }
+            else if(x>=535 && x<=567) { this.Zoom(g,1); }
+            else if(x>=494 && x<=526) { this.Zoom(g,-1); }
+            else if(x>=422 && x<=485) { this.Locate(g); }
+            return;
+        }
+        var i=this.Hit(x,y);
+        if(i>=0) {
+            this.focus=i;
+            if(this.zoom==0) { this.Zoom(g,1); } else { this.Layout(); }
+        }
+    }
+}

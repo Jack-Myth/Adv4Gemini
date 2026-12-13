@@ -1,0 +1,72 @@
+import render;
+import core from "./core.fe";
+import layout from "./layout.fe";
+import controls from "./controls.fe";
+import app from "./app.fe";
+
+// UE Slate-inspired ergonomic builders
+export def CreateApp(fontPath: string = "", theme: core.Theme = null): app.App {
+    var cfg = app.AppConfig();
+    cfg.FontPath = fontPath;
+    cfg.Theme = theme;
+    return app.App(cfg);
+}
+
+export def Window(title: string = "FeatherWidgets", width: number = 880, height: number = 600, content: core.Widget = null): app.UiWindow {
+    return app.UiWindow(title, width, height, content);
+}
+
+export def DarkTheme(): core.Theme { return core.Theme.Dark(); }
+export def LightTheme(): core.Theme { return core.Theme.Light(); }
+
+export def VStack(children: dynamic = null): layout.Stack {
+    return layout.Stack(false, children);
+}
+
+export def HStack(children: dynamic = null): layout.Stack {
+    return layout.Stack(true, children);
+}
+
+export def Panel(child: core.Widget = null): layout.Panel {
+    return layout.Panel(child);
+}
+
+export def Spacer(weight: number = 1): layout.Spacer {
+    return layout.Spacer(weight);
+}
+
+export def ScrollView(child: core.Widget = null): layout.ScrollView {
+    return layout.ScrollView(child);
+}
+
+export def ImageView(texture: render.Texture = null): controls.ImageView {
+    return controls.ImageView(texture);
+}
+
+export def Label(text: string): controls.Label {
+    return controls.Label(text);
+}
+
+export def Divider(thickness: number = 1): controls.Divider {
+    return controls.Divider(thickness);
+}
+
+export def Button(text: string, onClick: () -> void): controls.Button {
+    return controls.Button(text, onClick);
+}
+
+export def Checkbox(text: string, checked: bool = false): controls.Checkbox {
+    return controls.Checkbox(text, checked);
+}
+
+export def Slider(minVal: number, maxVal: number, value: number): controls.Slider {
+    return controls.Slider(minVal, maxVal, value);
+}
+
+export def ProgressBar(ratio: number = 0): controls.ProgressBar {
+    return controls.ProgressBar(ratio);
+}
+
+export def TextInput(initial: string = ""): controls.TextInput {
+    return controls.TextInput(initial);
+}

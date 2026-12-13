@@ -1,0 +1,479 @@
+import math;
+import window;
+import render;
+
+export enum Align {
+    Start,
+    Center,
+    End,
+    Stretch
+}
+
+export class Size {
+    var Width: number = 0;
+    var Height: number = 0;
+
+    def Size(w: number = 0, h: number = 0) {
+        this.Width = w;
+        this.Height = h;
+    }
+}
+
+export class Rect {
+    var X: number = 0;
+    var Y: number = 0;
+    var Width: number = 0;
+    var Height: number = 0;
+
+    def Rect(x: number = 0, y: number = 0, w: number = 0, h: number = 0) {
+        this.X = x;
+        this.Y = y;
+        this.Width = w;
+        this.Height = h;
+    }
+
+    def Contains(px: number, py: number): bool {
+        return px >= this.X && px < this.X + this.Width &&
+               py >= this.Y && py < this.Y + this.Height;
+    }
+
+    def Intersection(other: Rect): Rect {
+        if (other == null) { return this; }
+        var left = math.Max(this.X, other.X);
+        var top = math.Max(this.Y, other.Y);
+        return Rect(left, top, math.Max(0, math.Min(this.Right(), other.Right()) - left),
+                    math.Max(0, math.Min(this.Bottom(), other.Bottom()) - top));
+    }
+
+    def Right(): number { return this.X + this.Width; }
+    def Bottom(): number { return this.Y + this.Height; }
+}
+
+export class Edges {
+    var Left: number = 0;
+    var Top: number = 0;
+    var Right: number = 0;
+    var Bottom: number = 0;
+
+    def Edges(left: number = 0, top: number = 0, right: number = 0, bottom: number = 0) {
+        this.Left = left;
+        this.Top = top;
+        this.Right = right;
+        this.Bottom = bottom;
+    }
+
+    static def All(v: number): Edges {
+        return Edges(v, v, v, v);
+    }
+
+    static def Symmetric(horizontal: number, vertical: number): Edges {
+        return Edges(horizontal, vertical, horizontal, vertical);
+    }
+
+    def Horizontal(): number { return this.Left + this.Right; }
+    def Vertical(): number { return this.Top + this.Bottom; }
+}
+
+export class Color {
+    var R: number = 1;
+    var G: number = 1;
+    var B: number = 1;
+    var A: number = 1;
+
+    def Color(r: number = 1, g: number = 1, b: number = 1, a: number = 1) {
+        this.R = r;
+        this.G = g;
+        this.B = b;
+        this.A = a;
+    }
+
+    static def Rgba(r: number, g: number, b: number, a: number = 255): Color {
+        return Color(
+            math.Clamp(r / 255, 0, 1),
+            math.Clamp(g / 255, 0, 1),
+            math.Clamp(b / 255, 0, 1),
+            math.Clamp(a / 255, 0, 1)
+        );
+    }
+
+    def WithAlpha(a: number): Color {
+        return Color(this.R, this.G, this.B, math.Clamp(a, 0, 1));
+    }
+}
+
+export class Theme {
+    var Background: Color;
+    var Surface: Color;
+    var SurfaceHover: Color;
+    var SurfaceActive: Color;
+    var Panel: Color;
+    var Border: Color;
+    var BorderFocused: Color;
+    var Accent: Color;
+    var AccentHover: Color;
+    var AccentActive: Color;
+    var Text: Color;
+    var TextMuted: Color;
+    var TextOnAccent: Color;
+    var Radius: number = 6;
+    var FontSize: number = 15;
+
+    def Theme() {
+        this.Background = Color.Rgba(24, 26, 32);
+        this.Panel = Color.Rgba(33, 36, 45);
+        this.Surface = Color.Rgba(42, 46, 57);
+        this.SurfaceHover = Color.Rgba(52, 57, 71);
+        this.SurfaceActive = Color.Rgba(36, 40, 51);
+        this.Border = Color.Rgba(58, 64, 80);
+        this.BorderFocused = Color.Rgba(91, 155, 248);
+        this.Accent = Color.Rgba(76, 139, 245);
+        this.AccentHover = Color.Rgba(94, 152, 247);
+        this.AccentActive = Color.Rgba(59, 118, 216);
+        this.Text = Color.Rgba(235, 239, 247);
+        this.TextMuted = Color.Rgba(154, 163, 181);
+        this.TextOnAccent = Color.Rgba(255, 255, 255);
+    }
+
+    static def Dark(): Theme {
+        return Theme();
+    }
+
+    static def Light(): Theme {
+        var t = Theme();
+        t.Background = Color.Rgba(243, 245, 249);
+        t.Panel = Color.Rgba(255, 255, 255);
+        t.Surface = Color.Rgba(238, 241, 246);
+        t.SurfaceHover = Color.Rgba(226, 231, 240);
+        t.SurfaceActive = Color.Rgba(214, 220, 235);
+        t.Border = Color.Rgba(207, 214, 228);
+        t.BorderFocused = Color.Rgba(37, 99, 235);
+        t.Accent = Color.Rgba(37, 99, 235);
+        t.AccentHover = Color.Rgba(59, 130, 246);
+        t.AccentActive = Color.Rgba(29, 78, 216);
+        t.Text = Color.Rgba(30, 36, 48);
+        t.TextMuted = Color.Rgba(100, 112, 135);
+        t.TextOnAccent = Color.Rgba(255, 255, 255);
+        return t;
+    }
+}
+
+export class Utf8 {
+    static def PrevCharOffset(text: string, byteOffset: number): number {
+        if (byteOffset <= 0) { return 0; }
+        var i = byteOffset - 1;
+        while (i > 0) {
+            var b = text.ByteAt(i);
+            if ((b & 192) != 128) { return i; }
+            i -= 1;
+        }
+        return 0;
+    }
+
+    static def NextCharOffset(text: string, byteOffset: number): number {
+        var len = text.Length;
+        if (byteOffset >= len) { return len; }
+        var i = byteOffset + 1;
+        while (i < len) {
+            var b = text.ByteAt(i);
+            if ((b & 192) != 128) { return i; }
+            i += 1;
+        }
+        return len;
+    }
+}
+
+export class UiContext {
+    var Window: window.Window;
+    var Device: render.Device;
+    var Canvas: render.Canvas2D;
+    var Font: render.Font;
+    var Theme: Theme;
+
+    var Hovered: Widget = null;
+    var Focused: Widget = null;
+    var Captured: Widget = null;
+
+    var MouseX: number = 0;
+    var MouseY: number = 0;
+    var NeedsLayout: bool = true;
+    var NeedsRedraw: bool = true;
+    var AnimationFrameRequested: bool = false;
+    var DisplayScale: number = 1;
+    var LayoutClip: Rect = null;
+    var PixelsPerWindowX: number = 1;
+    var PixelsPerWindowY: number = 1;
+    var CurrentCursor: window.Window.Cursor = window.Window.Cursor.Default;
+
+    def UiContext(win: window.Window, dev: render.Device, canvas: render.Canvas2D, font: render.Font, theme: Theme) {
+        this.Window = win;
+        this.Device = dev;
+        this.Canvas = canvas;
+        this.Font = font;
+        this.Theme = theme;
+    }
+
+    def Px(logical: number): number { return logical * this.DisplayScale; }
+
+    def StrokeWidth(logical: number): number {
+        if (logical <= 0) { return 0; }
+        return math.Max(1, math.Round(this.Px(logical)));
+    }
+
+    def SetHovered(hit: Widget): void {
+        var old = this.Hovered;
+        if (old == hit) { return; }
+        this.Hovered = hit;
+        var shape = window.Window.Cursor.Default;
+        if (hit != null) { shape = hit.CursorShape; }
+        this.SetCursor(shape);
+        if ((old != null && old.HasHoverVisual()) || (hit != null && hit.HasHoverVisual())) {
+            this.RequestRedraw();
+        }
+    }
+
+    def RequestRedraw(): void {
+        this.NeedsRedraw = true;
+    }
+
+    def RequestLayout(): void {
+        this.NeedsLayout = true;
+        this.NeedsRedraw = true;
+    }
+
+    def RequestAnimationFrame(): void {
+        this.AnimationFrameRequested = true;
+    }
+
+    def SetCapture(target: Widget): bool {
+        if (this.Captured == target) { return true; }
+        var previous = this.Captured;
+        if (target != null) {
+            // Queued mouse-down events can outlive native keyboard focus.
+            try { this.Window.CaptureMouse(true); }
+            catch (err) { return false; }
+        } else {
+            this.Window.CaptureMouse(false);
+        }
+        this.Captured = target;
+        if (previous != null) { previous.OnCaptureLost(this); }
+        this.RequestRedraw();
+        return true;
+    }
+
+    def SetCursor(cursor: window.Window.Cursor): void {
+        if (this.CurrentCursor != cursor) {
+            this.CurrentCursor = cursor;
+            this.Window.SetCursor(cursor);
+        }
+    }
+
+    def SetFocus(target: Widget): void {
+        if (this.Focused == target) { return; }
+        var prev = this.Focused;
+        this.Focused = target;
+        if (prev != null) {
+            prev.OnFocusChanged(this, false);
+        }
+        if (target != null) {
+            target.OnFocusChanged(this, true);
+        }
+        this.RequestRedraw();
+    }
+}
+
+export class MouseInfo {
+    var X: number = 0;
+    var Y: number = 0;
+    var DeltaX: number = 0;
+    var DeltaY: number = 0;
+    var Button: number = 0;
+    var Clicks: number = 0;
+
+    def MouseInfo(x: number = 0, y: number = 0, dx: number = 0, dy: number = 0, button: number = 0, clicks: number = 0) {
+        this.X = x;
+        this.Y = y;
+        this.DeltaX = dx;
+        this.DeltaY = dy;
+        this.Button = button;
+        this.Clicks = clicks;
+    }
+}
+
+export class KeyInfo {
+    var Key: string = "";
+    var Repeat: bool = false;
+    var Ctrl: bool = false;
+    var Shift: bool = false;
+    var Alt: bool = false;
+    var Super: bool = false;
+
+    def KeyInfo(key: string = "", repeat: bool = false, ctrl: bool = false, shift: bool = false, alt: bool = false, sup: bool = false) {
+        this.Key = key;
+        this.Repeat = repeat;
+        this.Ctrl = ctrl;
+        this.Shift = shift;
+        this.Alt = alt;
+        this.Super = sup;
+    }
+}
+
+export class TextEditInfo {
+    var Text: string = "";
+    var Start: number = 0;
+    var Length: number = 0;
+
+    def TextEditInfo(text: string = "", start: number = 0, length: number = 0) {
+        this.Text = text;
+        this.Start = start;
+        this.Length = length;
+    }
+}
+
+export class Widget {
+    var Bounds: Rect = null;
+    var LayoutContext: UiContext = null;
+    var DesiredSize: Size = null;
+
+    // Slot / layout hints (Slate-style chainable properties)
+    var MarginValue: Edges = null;
+    var FlexWeight: number = 0;
+    var FixedWidth: number = -1;
+    var FixedHeight: number = -1;
+    var MinWidthValue: number = 0;
+    var MinHeightValue: number = 0;
+    var SelfAlign: Align = Align.Stretch;
+    var HasSelfAlign: bool = false;
+    var VisibleValue: bool = true;
+    var EnabledValue: bool = true;
+    var Focusable: bool = false;
+    var CursorShape: window.Window.Cursor = window.Window.Cursor.Default;
+
+    def Widget() {
+        this.Bounds = Rect();
+        this.DesiredSize = Size();
+        this.MarginValue = Edges();
+    }
+
+    def Margin(v: number): Widget {
+        this.MarginValue = Edges.All(v);
+        return this;
+    }
+
+    def MarginXY(horizontal: number, vertical: number): Widget {
+        this.MarginValue = Edges.Symmetric(horizontal, vertical);
+        return this;
+    }
+
+    def Flex(weight: number = 1): Widget {
+        this.FlexWeight = weight;
+        return this;
+    }
+
+    def Width(w: number): Widget {
+        this.FixedWidth = w;
+        return this;
+    }
+
+    def Height(h: number): Widget {
+        this.FixedHeight = h;
+        return this;
+    }
+
+    def MinWidth(w: number): Widget {
+        this.MinWidthValue = w;
+        return this;
+    }
+
+    def MinHeight(h: number): Widget {
+        this.MinHeightValue = h;
+        return this;
+    }
+
+    def AlignSelf(a: Align): Widget {
+        this.SelfAlign = a;
+        this.HasSelfAlign = true;
+        return this;
+    }
+
+    def Visible(v: bool): Widget {
+        if (this.VisibleValue == v) { return this; }
+        this.VisibleValue = v;
+        if (this.LayoutContext != null) { this.LayoutContext.RequestLayout(); }
+        return this;
+    }
+
+    def Enabled(v: bool): Widget {
+        if (this.EnabledValue == v) { return this; }
+        this.EnabledValue = v;
+        if (this.LayoutContext != null) {
+            if (!v && this.LayoutContext.Captured == this) { this.LayoutContext.SetCapture(null); }
+            this.LayoutContext.RequestRedraw();
+        }
+        return this;
+    }
+
+    // Two-pass WPF/Slate layout protocol: Measure + Arrange
+    def Measure(ctx: UiContext, availW: number, availH: number): Size {
+        this.LayoutContext = ctx;
+        if (!this.VisibleValue) {
+            this.DesiredSize = Size(0, 0);
+            return this.DesiredSize;
+        }
+        var innerAvailW = availW - ctx.Px(this.MarginValue.Horizontal());
+        var innerAvailH = availH - ctx.Px(this.MarginValue.Vertical());
+        if (innerAvailW < 0) { innerAvailW = 0; }
+        if (innerAvailH < 0) { innerAvailH = 0; }
+        if (this.FixedWidth >= 0) { innerAvailW = ctx.Px(this.FixedWidth); }
+        if (this.FixedHeight >= 0) { innerAvailH = ctx.Px(this.FixedHeight); }
+
+        var content = this.MeasureContent(ctx, innerAvailW, innerAvailH);
+        var w = content.Width;
+        if (this.FixedWidth >= 0) { w = ctx.Px(this.FixedWidth); }
+        var h = content.Height;
+        if (this.FixedHeight >= 0) { h = ctx.Px(this.FixedHeight); }
+        if (w < ctx.Px(this.MinWidthValue)) { w = ctx.Px(this.MinWidthValue); }
+        if (h < ctx.Px(this.MinHeightValue)) { h = ctx.Px(this.MinHeightValue); }
+        this.DesiredSize = Size(w + ctx.Px(this.MarginValue.Horizontal()), h + ctx.Px(this.MarginValue.Vertical()));
+        return this.DesiredSize;
+    }
+
+    def MeasureContent(ctx: UiContext, availW: number, availH: number): Size {
+        return Size(0, 0);
+    }
+
+    def Arrange(ctx: UiContext, x: number, y: number, w: number, h: number): void {
+        var bx = x + ctx.Px(this.MarginValue.Left);
+        var by = y + ctx.Px(this.MarginValue.Top);
+        var bw = w - ctx.Px(this.MarginValue.Horizontal());
+        var bh = h - ctx.Px(this.MarginValue.Vertical());
+        if (bw < 0) { bw = 0; }
+        if (bh < 0) { bh = 0; }
+        var left = math.Round(bx);
+        var top = math.Round(by);
+        this.Bounds = Rect(left, top, math.Round(bx + bw) - left, math.Round(by + bh) - top);
+        this.ArrangeChildren(ctx);
+    }
+
+    def ArrangeChildren(ctx: UiContext): void {}
+
+    def Render(ctx: UiContext): void {}
+
+    def HitTest(px: number, py: number): Widget {
+        if (!this.VisibleValue || !this.Bounds.Contains(px, py)) {
+            return null;
+        }
+        return this;
+    }
+
+    def HasHoverVisual(): bool { return false; }
+
+    def OnMouseDown(ctx: UiContext, ev: MouseInfo): bool { return false; }
+    def OnMouseUp(ctx: UiContext, ev: MouseInfo): bool { return false; }
+    def OnMouseMove(ctx: UiContext, ev: MouseInfo): bool { return false; }
+    def OnMouseWheel(ctx: UiContext, ev: MouseInfo): bool { return false; }
+    def OnKeyDown(ctx: UiContext, ev: KeyInfo): bool { return false; }
+    def OnTextInput(ctx: UiContext, text: string): bool { return false; }
+    def OnTextEditing(ctx: UiContext, ev: TextEditInfo): bool { return false; }
+    def OnCaptureLost(ctx: UiContext): void {}
+    def OnFocusChanged(ctx: UiContext, focused: bool): void {}
+}

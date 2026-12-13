@@ -1,0 +1,68 @@
+import w from "./game/World";
+import stdio;
+import json;
+import text;
+def Check(ok:bool,label:string) {
+    if(!ok) { throw Error("Expansion: "+label); }
+}
+def Press(g:w.World,k:w.KeyState,i:number) {
+    k.tap[i]=true; g.Step(k); k.Clear(true);
+}
+def main() {
+    stdio.IO.CreateDirectories(".work");
+    var tmp=".work/migrate.json";
+    stdio.IO.WriteAllText(tmp,json.Stringify({version:3,room:"dawn",x:150,y:268,bag:[2,1,2,3,0,0],
+        pick:3,magic:[0,1,2],slots:[0,1,2],finished:false,defeated:[],taken:["sky-2","wreck-1"],
+        coins:4,shield:0,wings:false,hpMax:7,mpMax:7,visited:["dawn"],stops:[],spots:[]}));
+    var old=w.World(tmp);
+    Check(old.mpMax==14 && old.mp==14,"v3 cap with two crystals");
+    old.Save();
+    var restored=w.World(tmp);
+    Check(restored.mpMax==14 && restored.mp==14,"migrate only once");
+    restored.Enter("vault",631,145); restored.z=-41; restored.fade=0;
+    restored.Step(w.KeyState());
+    Check(restored.mpMax==16 && restored.mp==16,"last crystal grants two MP");
+    stdio.IO.WriteAllText(tmp,json.Stringify({version:2,room:"dawn",x:150,y:268,bag:[2,1,2,3],
+        pick:3,magic:[0,1,2],slots:[0,1,2],finished:true,defeated:["sun-0","moon-0"],taken:["path-0"]}));
+    var g=w.World(tmp); var k=w.KeyState();
+    Check(g.mpMax==10 && g.mp==10,"v2 starting MP");
+    Check(g.room.id=="dawn" && g.bag.Length==6 && g.bag[3]==3 && !g.finished && g.learned.Length==3,"v2");
+    var rooms:Array<string> = ["fox","pirate","siren","hart","owl","titan","eclipse"];
+    for(var i=0;i<rooms.Length;i+=1) {
+        g.Enter(rooms[i],220,268); g.fade=0;
+        for(var j=0;j<230;j+=1) { g.inv=2; g.Step(k); }
+        var e=g.room.mobs[0]; g.Strike(e,e.hp,false);
+        Check(g.learned.Contains(i+3),"grant "+e.id);
+    }
+    g.Enter("windspire",538,-70); g.fade=0;
+    Press(g,k,10); Check(g.mode==1,"tower seat");
+    Press(g,k,3); Press(g,k,4); Check(g.bag[0]==3,"shop");
+    Press(g,k,5); Press(g,k,4); g.cursor=9; Press(g,k,9);
+    var h=w.World(tmp);
+    Check(h.room.id=="windspire" && h.lift==338 && h.slots[2]==9 && h.learned.Length==10,"tower load");
+    h.fade=0; Press(h,k,10); Press(h,k,2); Press(h,k,2); Press(h,k,4);
+    Check(h.room.id=="dawn" && h.mode==1,"fast travel");
+    h.fade=0;
+    var before=h.coins;
+    Press(h,k,7); Check(h.trial && h.arenas.Length==9,"boss rush");
+    h.bag[0]=0;
+    for(var j=0;j<9;j+=1) {
+        h.fade=0; h.Strike(h.room.mobs[0],999,false); h.Step(k);
+    }
+    Check(!h.trial && h.mode==1 && h.coins==before+45 && h.bag[0]==3,"return from challenge");
+    h.mode=0; h.bag[5]=1; h.selected=5; h.Use(); h.inv=0; h.Hurt(22);
+    Check(h.shield==1 && h.hp==7,"shield");
+    h.bag[4]=1; h.selected=4; h.mp=0; h.Use(); Check(h.mp==10,"ether");
+    for(var i=3;i<10;i+=1) {
+        h.Enter("eclipse",301,268); h.fade=0; h.mp=5; h.hp=4;
+        h.petals=0; h.halo=0;
+        var e=h.room.mobs[0]; e.hp=130; e.x=361; e.z=0; e.chill=0;
+        h.Attack(i);
+        Check(h.mp==5-h.book.costs[i],"cost");
+        for(var j=0;j<75;j+=1) { h.Auras(); h.Projectiles(); }
+        if(i==5) { Check(h.hp==6,"heal"); }
+        else { Check(e.hp<130,h.spells[i]); }
+    }
+    stdio.Console.PrintLine("Migration, bosses, spells, shop, travel, shield and ether OK");
+}
+

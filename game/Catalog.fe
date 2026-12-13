@@ -1,0 +1,31 @@
+// Array indices are persistent save IDs. Always append new entries.
+export class Catalog {
+    var enemies:Array<string> = [];
+    var names:Array<string> = [];
+    var loot:Array<string> = [];
+    var items:Array<string> = [];
+    var prices:Array<number> = [];
+    var icons:Array<number> = [];
+    var descriptions:Array<string> = [];
+    var magic:Array<string> = [];
+    var spells:Array<string> = [];
+    var costs:Array<number> = [];
+    var runes:Array<number> = [];
+    var lore:Array<string> = [];
+    var devices:Array<string> = [];
+    def Catalog() {
+        this.enemies=["bud","wisp","griffin","oracle","kitsune","corsair","siren","hart","strix","titan","eclipse","bee","shell","imp","drone"];
+        this.names=["芽灵","灯灵","日轮守卫  ·  赤羽","月冠守卫  ·  星潮","千樱神使  ·  绯尾","横潮大盗  ·  金钳","深海歌姬  ·  澜音","永冬鹿王  ·  白枝","夜巡学者  ·  琥珀","天炉巨像  ·  铸日","蚀星天使  ·  双曜","蜜刺","潮螺","霜鬼","机蜂"];
+        this.loot=["potion","bomb","mine","box","ether","ward","coin","heart","crystal","wing"];
+        this.items=["恢复药","炸弹","地雷","纸箱","星露","琥珀护符","星砂","心之果","魔力结晶","风之羽"];
+        this.prices=[5,6,4,3,7,9];
+        this.icons=[0,1,2,3,90,91,92,93,94,95];
+        this.descriptions=["恢复三点生命","抛向前方，延时爆开","接近敌人时引爆","藏身并静止，再按一次离开","补满全部魔力","抵消两次受伤，持续到消耗完"];
+        this.magic=["dash","claw","star","bloom","tide","song","ice","bolt","meteor","halo"];
+        this.spells=["冲刺乱抓","爪击","星星冲击","樱吹雪","回潮刃","潮汐咏唱","冰封环","连锁雷光","熔星坠","双曜星阵"];
+        this.costs=[1,2,3,2,2,3,3,3,4,5];
+        this.runes=[4,5,6,96,97,98,99,100,101,102];
+        this.lore=["沿前方快速突进，短暂无敌","撕裂前方较远范围的敌人","射出高伤害的彩色星星","花瓣环绕五秒，持续打击身边的敌人","掷出穿透水刃，折返时再次命中","恢复两点生命，短暂无敌","冰冻身边的敌人，首领较快解冻","雷光依次跃向最多四名敌人","在前方敌人上空召来三颗熔星","展开星阵，持续追击附近的敌人"];
+        this.devices=["spring","flare","font","gust","frost"];
+    }
+}

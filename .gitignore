@@ -1,0 +1,4 @@
+.work/
+*.save.json
+*.fbc
+__pycache__/

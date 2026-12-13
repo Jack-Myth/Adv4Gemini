@@ -1,0 +1,78 @@
+import math;
+import render;
+import stdio;
+import rk from "./src/RenderKit";
+import game from "./game/World";
+import view from "./game/View";
+import cfg from "./game/Settings";
+
+def Check(ok:bool,label:string) {
+    if(!ok) { throw Error("Depth regression: "+label); }
+}
+
+// Compare corresponding patches from a fixed camera rather than depending
+// on exact texture colors or a particular GPU's pixel rounding.
+def Changed(a:render.Image,b:render.Image,x0:number,y0:number,x1:number,y1:number) {
+    var count=0; var n=0;
+    for(var y=y0;y<y1;y+=2) {
+        for(var x=x0;x<x1;x+=2) {
+            var p=a.GetPixel(x,y); var q=b.GetPixel(x,y);
+            if(math.Abs(p[0]-q[0])+math.Abs(p[1]-q[1])+math.Abs(p[2]-q[2])>35) { count+=1; }
+            n+=1;
+        }
+    }
+    return count/n;
+}
+
+def Verify(v:view.View,target:render.RenderTarget,res:number) {
+    var g=game.World();
+    var o=cfg.Settings(); o.res=res;
+    g.Enter("path",745,268); g.fade=0; g.inv=0; g.tick=600;
+    v.Draw(g,o,target);
+    var under=target.ReadImage();
+    g.y=200;
+    v.Draw(g,o,target);
+    var above=target.ReadImage();
+    g.y=268; g.z=51;
+    v.Draw(g,o,target);
+    var front=target.ReadImage();
+    Check(Changed(under,above,535,413,615,450)<0.02,"head behind platform");
+    Check(Changed(under,above,543,466,610,495)>0.25,"feet below platform");
+    Check(Changed(above,under,545,295,610,359)>0.4,"actor on top");
+    Check(Changed(under,front,531,445,625,459)>0.05,"ears clear front edge");
+
+    g.z=0;
+    v.stage.world.platforms.root.Visible=false;
+    v.Draw(g,o,target);
+    var unshaded=target.ReadImage();
+    v.stage.world.platforms.root.Visible=true;
+    Check(Changed(under,unshaded,505,523,640,552)>0.9,"platform casts onto ground");
+    Check(Changed(under,unshaded,340,523,395,552)<0.01,"outside projected footprint");
+    Check(Changed(under,unshaded,556,470,600,489)<0.06,"shadow behind opaque actor");
+    Check(Changed(under,unshaded,745,476,846,555)<0.01,"no shadow across pit");
+    g.Enter("bridge",450,268); g.fade=0;
+    // Keep loot and its own contact shadow out of the ground comparison.
+    for(var i=0;i<g.room.drops.Length;i+=1) { g.room.drops[i].hp=0; }
+    v.Draw(g,o,target);
+    var garden=target.ReadImage();
+    v.stage.world.platforms.root.Visible=false;
+    v.Draw(g,o,target);
+    var clear=target.ReadImage();
+    v.stage.world.platforms.root.Visible=true;
+    Check(Changed(garden,clear,129,513,309,548)>0.9,"low platform shadow");
+    Check(Changed(garden,clear,505,520,660,548)>0.9,"high platform shadow");
+}
+def main() {
+    var app=rk.Application(1280,720,"Depth checks","d3d11",true);
+    try {
+        var v=view.View(app);
+        var target=render.RenderTarget.Create(app.Device,1280,720);
+        try {
+            Verify(v,target,2);
+            Verify(v,target,1);
+        } finally { target.Dispose(); v.Close(); }
+    } finally { app.Close(); }
+    stdio.Console.PrintLine("20 depth checks passed");
+}
+
+

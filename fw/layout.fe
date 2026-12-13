@@ -1,0 +1,419 @@
+import math;
+import window;
+import core from "./core.fe";
+
+export class Container extend core.Widget {
+    private var visibleChildren: dynamic = null;
+    var Children: dynamic = null;
+    var PaddingValue: core.Edges = null;
+
+    def Container() {
+        super();
+        var list: Array<core.Widget> = array();
+        this.Children = list;
+        this.PaddingValue = core.Edges();
+    }
+
+    def ChildList(): Array<core.Widget> {
+        return this.Children as Array<core.Widget>;
+    }
+
+    def VisibleChildren(): Array<core.Widget> {
+        if (!(this.visibleChildren is null)) { return this.visibleChildren as Array<core.Widget>; }
+        return this.ChildList();
+    }
+
+    override def Arrange(ctx: core.UiContext, x: number, y: number, w: number, h: number): void {
+        super.Arrange(ctx, x, y, w, h);
+        var clip = ctx.LayoutClip;
+        if (this is ScrollView) { clip = this.Bounds.Intersection(clip); }
+        if (clip == null) {
+            this.visibleChildren = null;
+            return;
+        }
+        if (this.visibleChildren is null) {
+            var list: Array<core.Widget> = array();
+            this.visibleChildren = list;
+        }
+        var visible = this.visibleChildren as Array<core.Widget>;
+        visible.Clear();
+        if (clip.Width <= 0 || clip.Height <= 0) { return; }
+        var right = clip.Right();
+        var bottom = clip.Bottom();
+        var children = this.ChildList();
+        for (var i = 0; i < children.Length; i += 1) {
+            var child = children[i];
+            var b = child.Bounds;
+            if (child.VisibleValue && b.Width > 0 && b.Height > 0 &&
+                b.X < right && clip.X < b.Right() && b.Y < bottom && clip.Y < b.Bottom()) {
+                visible.Add(child);
+            }
+        }
+    }
+
+    def Padding(v: number): Container {
+        this.PaddingValue = core.Edges.All(v);
+        return this;
+    }
+
+    def PaddingXY(horizontal: number, vertical: number): Container {
+        this.PaddingValue = core.Edges.Symmetric(horizontal, vertical);
+        return this;
+    }
+
+    def Add(child: core.Widget): Container {
+        this.ChildList().Add(child);
+        if (this.LayoutContext != null) { this.LayoutContext.RequestLayout(); }
+        return this;
+    }
+
+    def ClearChildren(): void {
+        this.ChildList().Clear();
+        this.visibleChildren = null;
+        if (this.LayoutContext != null) { this.LayoutContext.RequestLayout(); }
+    }
+
+    override def MeasureContent(ctx: core.UiContext, availW: number, availH: number): core.Size {
+        return super.MeasureContent(ctx, availW, availH);
+    }
+
+    override def ArrangeChildren(ctx: core.UiContext): void {
+        super.ArrangeChildren(ctx);
+    }
+
+    override def OnMouseWheel(ctx: core.UiContext, ev: core.MouseInfo): bool {
+        return super.OnMouseWheel(ctx, ev);
+    }
+
+    override def Render(ctx: core.UiContext): void {
+        if (!this.VisibleValue) { return; }
+        var children = this.VisibleChildren();
+        for (var i = 0; i < children.Length; i += 1) {
+            var child = children[i];
+            if (child.VisibleValue) {
+                child.Render(ctx);
+            }
+        }
+    }
+
+    override def HitTest(px: number, py: number): core.Widget {
+        if (!this.VisibleValue || !this.Bounds.Contains(px, py)) {
+            return null;
+        }
+        var children = this.VisibleChildren();
+        var i = children.Length - 1;
+        while (i >= 0) {
+            var hit = children[i].HitTest(px, py);
+            if (hit != null) { return hit; }
+            i -= 1;
+        }
+        return this;
+    }
+}
+
+export class Stack extend Container {
+    var IsHorizontal: bool = false;
+    var GapValue: number = 0;
+    var CrossAlignValue: core.Align = core.Align.Stretch;
+
+    def Stack(horizontal: bool, items: dynamic = null) {
+        super();
+        this.IsHorizontal = horizontal;
+        if (items is Array) {
+            var list = items as Array;
+            for (var i = 0; i < list.Length; i += 1) {
+                this.ChildList().Add(list[i] as core.Widget);
+            }
+        }
+    }
+
+    def Gap(v: number): Stack {
+        this.GapValue = v;
+        return this;
+    }
+
+    def CrossAlign(a: core.Align): Stack {
+        this.CrossAlignValue = a;
+        return this;
+    }
+
+    override def MeasureContent(ctx: core.UiContext, availW: number, availH: number): core.Size {
+        var innerW = math.Max(0, availW - ctx.Px(this.PaddingValue.Horizontal()));
+        var innerH = math.Max(0, availH - ctx.Px(this.PaddingValue.Vertical()));
+        var visibleCount = 0;
+        var mainTotal = 0;
+        var crossMax = 0;
+
+        var children = this.ChildList();
+        for (var i = 0; i < children.Length; i += 1) {
+            var c = children[i];
+            if (!c.VisibleValue) { continue; }
+            visibleCount += 1;
+            var sz = c.Measure(ctx, innerW, innerH);
+            if (this.IsHorizontal) {
+                mainTotal += sz.Width;
+                if (sz.Height > crossMax) { crossMax = sz.Height; }
+            } else {
+                mainTotal += sz.Height;
+                if (sz.Width > crossMax) { crossMax = sz.Width; }
+            }
+        }
+
+        if (visibleCount > 1) {
+            mainTotal += ctx.Px(this.GapValue) * (visibleCount - 1);
+        }
+
+        if (this.IsHorizontal) {
+            return core.Size(mainTotal + ctx.Px(this.PaddingValue.Horizontal()), crossMax + ctx.Px(this.PaddingValue.Vertical()));
+        }
+        return core.Size(crossMax + ctx.Px(this.PaddingValue.Horizontal()), mainTotal + ctx.Px(this.PaddingValue.Vertical()));
+    }
+
+    override def ArrangeChildren(ctx: core.UiContext): void {
+        var x = this.Bounds.X + ctx.Px(this.PaddingValue.Left);
+        var y = this.Bounds.Y + ctx.Px(this.PaddingValue.Top);
+        var innerW = math.Max(0, this.Bounds.Width - ctx.Px(this.PaddingValue.Horizontal()));
+        var innerH = math.Max(0, this.Bounds.Height - ctx.Px(this.PaddingValue.Vertical()));
+
+        var visibleCount = 0;
+        var fixedMain = 0;
+        var totalFlex = 0;
+        var children = this.ChildList();
+        for (var i = 0; i < children.Length; i += 1) {
+            var c = children[i];
+            if (!c.VisibleValue) { continue; }
+            visibleCount += 1;
+            if (c.FlexWeight > 0) {
+                totalFlex += c.FlexWeight;
+            } else {
+                if (this.IsHorizontal) {
+                    fixedMain += c.DesiredSize.Width;
+                } else {
+                    fixedMain += c.DesiredSize.Height;
+                }
+            }
+        }
+
+        var gaps = 0;
+        if (visibleCount > 1) { gaps = ctx.Px(this.GapValue) * (visibleCount - 1); }
+        var totalMain = innerH;
+        if (this.IsHorizontal) { totalMain = innerW; }
+        var remaining = math.Max(0, totalMain - fixedMain - gaps);
+
+        var cursor = 0;
+        for (var i = 0; i < children.Length; i += 1) {
+            var c = children[i];
+            if (!c.VisibleValue) { continue; }
+
+            var childMain = 0;
+            if (c.FlexWeight > 0 && totalFlex > 0) {
+                childMain = remaining * (c.FlexWeight / totalFlex);
+            } else if (this.IsHorizontal) {
+                childMain = c.DesiredSize.Width;
+            } else {
+                childMain = c.DesiredSize.Height;
+            }
+
+            var align = this.CrossAlignValue;
+            if (c.HasSelfAlign) { align = c.SelfAlign; }
+
+            if (this.IsHorizontal) {
+                var childH = innerH;
+                var childY = y;
+                if (align != core.Align.Stretch) {
+                    childH = math.Min(innerH, c.DesiredSize.Height);
+                    if (align == core.Align.Center) {
+                        childY = y + (innerH - childH) * 0.5;
+                    } else if (align == core.Align.End) {
+                        childY = y + innerH - childH;
+                    }
+                }
+                c.Arrange(ctx, x + cursor, childY, childMain, childH);
+            } else {
+                var childW = innerW;
+                var childX = x;
+                if (align != core.Align.Stretch) {
+                    childW = math.Min(innerW, c.DesiredSize.Width);
+                    if (align == core.Align.Center) {
+                        childX = x + (innerW - childW) * 0.5;
+                    } else if (align == core.Align.End) {
+                        childX = x + innerW - childW;
+                    }
+                }
+                c.Arrange(ctx, childX, y + cursor, childW, childMain);
+            }
+            cursor += childMain + ctx.Px(this.GapValue);
+        }
+    }
+}
+
+export class Panel extend Container {
+    var BackgroundColor: core.Color = null;
+    var BorderColor: core.Color = null;
+    var BorderWidth: number = 1;
+    var CornerRadius: number = -1;
+
+    def Panel(child: core.Widget = null) {
+        if (child != null) {
+            this.ChildList().Add(child);
+        }
+    }
+
+    def Background(c: core.Color): Panel {
+        this.BackgroundColor = c;
+        return this;
+    }
+
+    def Border(c: core.Color, thickness: number = 1): Panel {
+        this.BorderColor = c;
+        this.BorderWidth = thickness;
+        return this;
+    }
+
+    def Radius(r: number): Panel {
+        this.CornerRadius = r;
+        return this;
+    }
+
+    override def MeasureContent(ctx: core.UiContext, availW: number, availH: number): core.Size {
+        var innerW = math.Max(0, availW - ctx.Px(this.PaddingValue.Horizontal()));
+        var innerH = math.Max(0, availH - ctx.Px(this.PaddingValue.Vertical()));
+        var w = 0;
+        var h = 0;
+        var children = this.ChildList();
+        for (var i = 0; i < children.Length; i += 1) {
+            var sz = children[i].Measure(ctx, innerW, innerH);
+            if (sz.Width > w) { w = sz.Width; }
+            if (sz.Height > h) { h = sz.Height; }
+        }
+        return core.Size(w + ctx.Px(this.PaddingValue.Horizontal()), h + ctx.Px(this.PaddingValue.Vertical()));
+    }
+
+    override def ArrangeChildren(ctx: core.UiContext): void {
+        var x = this.Bounds.X + ctx.Px(this.PaddingValue.Left);
+        var y = this.Bounds.Y + ctx.Px(this.PaddingValue.Top);
+        var w = math.Max(0, this.Bounds.Width - ctx.Px(this.PaddingValue.Horizontal()));
+        var h = math.Max(0, this.Bounds.Height - ctx.Px(this.PaddingValue.Vertical()));
+        var children = this.ChildList();
+        for (var i = 0; i < children.Length; i += 1) {
+            children[i].Arrange(ctx, x, y, w, h);
+        }
+    }
+
+    override def Render(ctx: core.UiContext): void {
+        if (!this.VisibleValue) { return; }
+        var r = this.CornerRadius;
+        if (r < 0) { r = ctx.Theme.Radius; }
+        var bg = this.BackgroundColor;
+        if (bg == null) { bg = ctx.Theme.Panel; }
+        var border = this.BorderColor;
+        if (border == null) { border = ctx.Theme.Border; }
+
+        r = ctx.Px(r);
+        if (r > 0) {
+            ctx.Canvas.FillRoundedRect(this.Bounds.X, this.Bounds.Y, this.Bounds.Width, this.Bounds.Height, r, bg);
+            if (this.BorderWidth > 0) {
+                ctx.Canvas.StrokeRoundedRect(this.Bounds.X, this.Bounds.Y, this.Bounds.Width, this.Bounds.Height, r, border, ctx.StrokeWidth(this.BorderWidth));
+            }
+        } else {
+            ctx.Canvas.FillRect(this.Bounds.X, this.Bounds.Y, this.Bounds.Width, this.Bounds.Height, bg);
+            if (this.BorderWidth > 0) {
+                ctx.Canvas.StrokeRect(this.Bounds.X, this.Bounds.Y, this.Bounds.Width, this.Bounds.Height, border, ctx.StrokeWidth(this.BorderWidth));
+            }
+        }
+        super.Render(ctx);
+    }
+}
+
+export class Spacer extend core.Widget {
+    def Spacer(weight: number = 1) {
+        this.FlexWeight = weight;
+    }
+}
+
+export class ScrollView extend Container {
+    var ScrollY: number = 0;
+    var ContentHeight: number = 0;
+    var ScrollStep: number = 36;
+
+    def ScrollView(child: core.Widget = null) {
+        if (child != null) {
+            this.ChildList().Add(child);
+        }
+    }
+
+    def ScrollToBottom(): void {
+        var maxScroll = math.Max(0, this.ContentHeight - this.Bounds.Height);
+        this.ScrollY = maxScroll;
+    }
+
+    override def MeasureContent(ctx: core.UiContext, availW: number, availH: number): core.Size {
+        var innerW = math.Max(0, availW - ctx.Px(this.PaddingValue.Horizontal()));
+        var w = 0;
+        var h = 0;
+        var children = this.ChildList();
+        for (var i = 0; i < children.Length; i += 1) {
+            var sz = children[i].Measure(ctx, innerW, 1000000);
+            if (sz.Width > w) { w = sz.Width; }
+            if (sz.Height > h) { h = sz.Height; }
+        }
+        this.ContentHeight = h + ctx.Px(this.PaddingValue.Vertical());
+        return core.Size(w + ctx.Px(this.PaddingValue.Horizontal()), math.Min(availH, this.ContentHeight));
+    }
+
+    override def ArrangeChildren(ctx: core.UiContext): void {
+        var x = this.Bounds.X + ctx.Px(this.PaddingValue.Left);
+        var y = this.Bounds.Y + ctx.Px(this.PaddingValue.Top);
+        var w = math.Max(0, this.Bounds.Width - ctx.Px(this.PaddingValue.Horizontal()));
+        var viewH = math.Max(0, this.Bounds.Height - ctx.Px(this.PaddingValue.Vertical()));
+
+        var children = this.ChildList();
+        var contentH = 0;
+        for (var i = 0; i < children.Length; i += 1) {
+            var sz = children[i].Measure(ctx, w, 1000000);
+            if (sz.Height > contentH) { contentH = sz.Height; }
+        }
+        this.ContentHeight = contentH + ctx.Px(this.PaddingValue.Vertical());
+        var maxScroll = math.Max(0, this.ContentHeight - this.Bounds.Height);
+        this.ScrollY = math.Clamp(this.ScrollY, 0, maxScroll);
+
+        var previous = ctx.LayoutClip;
+        ctx.LayoutClip = this.Bounds.Intersection(previous);
+        for (var i = 0; i < children.Length; i += 1) {
+            var ch = math.Max(viewH, children[i].DesiredSize.Height);
+            children[i].Arrange(ctx, x, y - this.ScrollY, w, ch);
+        }
+        ctx.LayoutClip = previous;
+    }
+
+    override def Render(ctx: core.UiContext): void {
+        if (!this.VisibleValue) { return; }
+        ctx.Canvas.PushClip(this.Bounds.X, this.Bounds.Y, this.Bounds.Width, this.Bounds.Height);
+        super.Render(ctx);
+        ctx.Canvas.PopClip();
+
+        if (this.ContentHeight > this.Bounds.Height && this.Bounds.Height > 0) {
+            var barW = ctx.Px(6);
+            var trackH = this.Bounds.Height - ctx.Px(8);
+            var ratio = this.Bounds.Height / this.ContentHeight;
+            var thumbH = math.Max(ctx.Px(24), trackH * ratio);
+            var maxScroll = this.ContentHeight - this.Bounds.Height;
+            var t = this.ScrollY / maxScroll;
+            var thumbY = this.Bounds.Y + ctx.Px(4) + (trackH - thumbH) * t;
+            var thumbX = this.Bounds.Right() - barW - ctx.Px(3);
+            ctx.Canvas.FillRoundedRect(thumbX, thumbY, barW, thumbH, ctx.Px(3), ctx.Theme.TextMuted.WithAlpha(0.45));
+        }
+    }
+
+    override def OnMouseWheel(ctx: core.UiContext, ev: core.MouseInfo): bool {
+        var maxScroll = math.Max(0, this.ContentHeight - this.Bounds.Height);
+        if (maxScroll <= 0) { return false; }
+        var next = math.Clamp(this.ScrollY - ev.DeltaY * ctx.Px(this.ScrollStep), 0, maxScroll);
+        if (next != this.ScrollY) {
+            this.ScrollY = next;
+            ctx.RequestLayout();
+            return true;
+        }
+        return false;
+    }
+}

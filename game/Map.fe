@@ -1,0 +1,195 @@
+import math;
+import catalog from "./Catalog";
+import json;
+import stdio;
+
+export class Ledge {
+    var x=0; var farZ=-120; var nearZ=120; var stone=false; var end=0; var y=0;
+    def Ledge(x:number,end:number,y:number) { this.x=x; this.end=end; this.y=y; }
+}
+
+export class Actor {
+    var x=0; var y=0; var kind=0; var hp=0; var maxHp=0;
+    var boss=false; var chill=0; var phase=0; var dir=-1; var clock=0; var flash=0; var hit=-1;
+    var farZ=-90; var nearZ=90; var z=0; var startZ=0; var home=0; var left=0; var right=0; var age=0; var id=""; var reward=-1;
+    def Actor(x:number,y:number,kind:number,hp:number) {
+        this.x=x; this.home=x; this.y=y; this.kind=kind;
+        this.hp=hp; this.maxHp=hp;
+    }
+}
+
+
+export class Exit {
+    var side=""; var x=0; var y=0; var to=""; var at=0; var height=0; var lock="";
+    def Exit(a:Array) {
+        this.side=a[0] as string; this.x=a[1] as number; this.y=a[2] as number;
+        this.to=a[3] as string; this.at=a[4] as number; this.height=a[5] as number;
+        this.lock=a[6] as string;
+        if(this.side!="up" && this.side!="left" && this.side!="right") { throw Error("Invalid exit "+this.side); }
+    }
+}
+export class Room {
+    var region=-1; var gridX=0; var gridY=0;
+    var tower=false; var top=268;
+    var id=""; var name=""; var sky=""; var pan=0; var width=0;
+    var trees:Array<number> = []; var lamps:Array<number> = [];
+    var floor: Array<Ledge> = [];
+    var mobs: Array<Actor> = [];
+    var drops: Array<Actor> = [];
+    var seats: Array<Actor> = [];
+    var doors: Array<Exit> = [];
+    var devices:Array<Actor> = [];
+    var tip=""; var skyIndex=0;
+    var goal=-1; var goalY=0; var lock="";
+    def Surface(x:number,y:number): Ledge {
+        for(var i=0;i<this.floor.Length;i+=1) {
+            var p=this.floor[i];
+            if(x>=p.x && x<=p.end && y==p.y) { return p; }
+        }
+        throw Error("Missing platform in "+this.id);
+    }
+    def Room(d:object,c:catalog.Catalog) {
+        this.id=d.id as string; this.name=d.name as string; this.sky=d.sky as string;
+        this.width=d.width as number; this.pan=d.pan as number;
+        this.tower=json.GetOrDefault(d,"tower",false) as bool;
+        if(this.width<640) { throw Error("Room too narrow: "+this.id); }
+        var rows=json.GetOrDefault(d,"trees",[]) as Array;
+        for(var i=0;i<rows.Length;i+=1) { this.trees.Add(rows[i] as number); }
+        rows=json.GetOrDefault(d,"lamps",[]) as Array;
+        for(var i=0;i<rows.Length;i+=1) { this.lamps.Add(rows[i] as number); }
+        rows=d.platforms as Array;
+        for(var i=0;i<rows.Length;i+=1) {
+            var a=rows[i] as Array;
+            var p=Ledge(a[0] as number,a[1] as number,a[2] as number);
+            if(p.x<0 || p.end>this.width || p.x>=p.end) { throw Error("Platform bounds: "+this.id); }
+            p.stone=(a[3] as string)=="stone";
+            if(a.Length>=6) { p.farZ=a[4] as number; p.nearZ=a[5] as number; }
+            if(p.farZ>=p.nearZ || p.farZ< -120 || p.nearZ>120) { throw Error("Platform depth: "+this.id); }
+            this.top=math.Min(this.top,p.y);
+            this.floor.Add(p);
+        }
+        rows=d.chairs as Array;
+        for(var i=0;i<rows.Length;i+=1) {
+            var a=rows[i] as Array;
+            var seat=Actor(a[0] as number,a[1] as number,0,0);
+            this.Surface(seat.x,seat.y); this.seats.Add(seat);
+        }
+        rows=d.exits as Array;
+        for(var i=0;i<rows.Length;i+=1) {
+            var e=Exit(rows[i] as Array); this.Surface(e.x,e.y); this.doors.Add(e);
+        }
+        var skies:Array<string> = ["sun","moon","sakura","tide","frost","forge"];
+        this.skyIndex=skies.IndexOf(this.sky);
+        if(this.skyIndex<0) { throw Error("Invalid sky "+this.sky); }
+        this.tip=json.GetOrDefault(d,"tip","") as string;
+        rows=json.GetOrDefault(d,"devices",[]) as Array;
+        for(var i=0;i<rows.Length;i+=1) {
+            var a=rows[i] as Array;
+            var e=Actor(a[1] as number,a[2] as number,c.devices.IndexOf(a[0] as string),1);
+            e.z=a[3] as number; e.phase=a[4] as number;
+            var p=this.Surface(e.x,e.y);
+            if(e.kind<0 || e.z<p.farZ || e.z>p.nearZ) { throw Error("Invalid device: "+this.id); }
+            this.devices.Add(e);
+        }
+        for(var section=0;section<2;section+=1) {
+            rows=d.enemies as Array;
+            if(section==1) { rows=d.loot as Array; }
+            for(var i=0;i<rows.Length;i+=1) {
+                var a=rows[i] as Array;
+                var e=Actor(a[2] as number,a[3] as number,0,a[4] as number);
+                e.id=a[0] as string;
+                var p=this.Surface(e.x,e.y);
+                if(section==0) {
+                    e.farZ=math.Max(-90,p.farZ); e.nearZ=math.Min(90,p.nearZ);
+                    e.kind=c.enemies.IndexOf(a[1] as string);
+                    e.boss=e.kind>=2 && e.kind<=10;
+                    e.reward=c.magic.IndexOf(a[5] as string);
+                    if(e.reward<0 && (a[5] as string)!="") { throw Error("Invalid magic: "+e.id); }
+                    e.left=math.Max(p.x+18,e.x-154); e.right=math.Min(p.end-18,e.x+154);
+                    this.mobs.Add(e);
+                } else { e.kind=c.loot.IndexOf(a[1] as string); this.drops.Add(e); }
+                var at=5; if(section==0) { at=6; }
+                if(a.Length>at) { e.z=a[at] as number; e.startZ=e.z; }
+                if(e.z<p.farZ || e.z>p.nearZ) { throw Error("Invalid depth: "+e.id); }
+                if(e.kind<0 || e.hp<1) { throw Error("Bad spawn: "+e.id); }
+            }
+        }
+        rows=d.goal as Array;
+        if(rows.Length>0) {
+            this.goal=rows[0] as number; this.goalY=rows[1] as number; this.lock=rows[2] as string;
+            this.Surface(this.goal,this.goalY);
+        }
+    }
+}
+export class Region {
+    var name=""; var x=0; var y=0;
+    def Region(name:string,x:number,y:number) {
+        this.name=name; this.x=x; this.y=y;
+    }
+}
+export class Atlas {
+    var regions:Array<Region> = [];
+    var rooms: Array<Room> = [];
+    var ids: Array<string> = [];
+    var start=""; var x=0; var y=0;
+    def Find(id:string):Room {
+        var i=this.ids.IndexOf(id);
+        if(i<0) { throw Error("Unknown room: "+id); }
+        return this.rooms[i];
+    }
+    def Layout(rows:Array) {
+        for(var i=0;i<rows.Length;i+=1) {
+            var row=rows[i] as Array;
+            var area=Region(row[0] as string,row[1] as number,row[2] as number);
+            this.regions.Add(area);
+            var points=row[3] as Array;
+            for(var j=0;j<points.Length;j+=1) {
+                var p=points[j] as Array;
+                var r=this.Find(p[0] as string);
+                if(r.region>=0) { throw Error("Duplicate map position: "+r.id); }
+                r.region=i; r.gridX=p[1] as number; r.gridY=p[2] as number;
+            }
+        }
+        // Old external maps and new rooms without coordinates still get a chart.
+        var free=0; var next=0;
+        for(var i=0;i<this.regions.Length;i+=1) { next=math.Max(next,this.regions[i].y+1); }
+        for(var i=0;i<this.rooms.Length;i+=1) {
+            var r=this.rooms[i]; if(r.region>=0) { continue; }
+            if(free==0) { this.regions.Add(Region("探索区域",0,next)); }
+            r.region=this.regions.Length-1;
+            r.gridY=math.Floor(free/5); r.gridX=free%5; free+=1;
+        }
+    }
+    def Atlas(path:string) {
+        var root=json.Parse(stdio.IO.ReadAllText(path)) as object;
+        var data=root.rooms as Array;
+        var start=root.start as Array;
+        this.start=start[0] as string; this.x=start[1] as number; this.y=start[2] as number;
+        var foes: Array<string> = [""];
+        var loot: Array<string> = [];
+        var c=catalog.Catalog();
+        for(var i=0;i<data.Length;i+=1) {
+            var r=Room(data[i] as object,c);
+            if(this.ids.Contains(r.id)) { throw Error("Duplicate room "+r.id); }
+            this.ids.Add(r.id); this.rooms.Add(r);
+            for(var j=0;j<r.mobs.Length;j+=1) {
+                if(foes.Contains(r.mobs[j].id)) { throw Error("Duplicate enemy "+r.mobs[j].id); }
+                foes.Add(r.mobs[j].id);
+            }
+            for(var j=0;j<r.drops.Length;j+=1) {
+                if(loot.Contains(r.drops[j].id)) { throw Error("Duplicate loot "+r.drops[j].id); }
+                loot.Add(r.drops[j].id);
+            }
+        }
+        this.Layout(json.GetOrDefault(root,"regions",[]) as Array);
+        this.Find(this.start).Surface(this.x,this.y);
+        for(var i=0;i<this.rooms.Length;i+=1) {
+            var r=this.rooms[i];
+            if(!foes.Contains(r.lock)) { throw Error("Goal lock "+r.lock); }
+            for(var j=0;j<r.doors.Length;j+=1) {
+                var e=r.doors[j]; this.Find(e.to).Surface(e.at,e.height);
+                if(!foes.Contains(e.lock)) { throw Error("Exit lock "+e.lock); }
+            }
+        }
+    }
+}

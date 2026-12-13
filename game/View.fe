@@ -1,0 +1,728 @@
+import math;
+import text;
+import render;
+import rk from "../src/RenderKit";
+import fw from "../fw/app";
+import core from "../fw/core";
+import ui from "../fw/ui";
+import controls from "../fw/controls";
+import w from "./World";
+import config from "./Settings";
+import scene from "./Stage";
+import title from "./Title";
+import maps from "./Chart";
+
+export class View {
+    var output:rk.Scene; var blit:rk.ShaderMaterial; var lens:rk.OrthographicCamera;
+    var titleScene:rk.Scene; var sky:rk.ShaderMaterial;
+    var app:rk.Application; var stage:scene.Stage;
+    var ctx:core.UiContext; var c:render.Canvas2D; var label:controls.Label;
+    var atlas:render.Texture; var halo:render.Texture; var hedge:render.Texture;
+    var surface:render.RenderTarget;
+    var frame:render.Texture;
+    var cream:core.Color; var gold:core.Color; var dim:core.Color; var dark:core.Color; var blue:core.Color;
+    var cam=0; var s=2; var t=0; var boss=""; var ratio=0;
+    def View(app:rk.Application) {
+        this.app=app;
+        this.output=rk.Scene(); this.lens=rk.OrthographicCamera(360);
+        this.blit=app.Assets.LoadFragment("Lens.hlsl");
+        this.output.Add(rk.Mesh(rk.PlaneGeometry(640,360),this.blit));
+        this.c=render.Canvas2D.Create(app.Device);
+        this.ctx=core.UiContext(app.Window,app.Device,this.c,fw.App.LoadDefaultFont(""),core.Theme.Dark());
+        this.label=ui.Label("");
+        this.atlas=render.Texture.CreateFromImage(app.Device,render.Image.Load(app.Assets.Resolve("sprites.png")),{MagFilter:"point",MinFilter:"point"});
+        this.halo=app.Assets.LoadTexture("glow.png");
+        this.stage=scene.Stage(app,this.atlas,this.halo);
+        this.titleScene=rk.Scene();
+        this.sky=app.Assets.LoadFragment("Title.hlsl"); this.sky.Map=this.stage.sun;
+        this.titleScene.Add(rk.Mesh(rk.PlaneGeometry(640,360),this.sky));
+        this.hedge=render.Texture.CreateFromImage(app.Device,render.Image.Load(app.Assets.Resolve("hedge.png")),{WrapV:"clamp"});
+        this.cream=core.Color(1,0.99,0.94); this.gold=core.Color(1,0.84,0.49);
+        this.dim=core.Color(0.69,0.77,0.9); this.dark=core.Color(0.075,0.078,0.19,0.91); this.blue=core.Color(0.5,0.95,1);
+    }
+    def Box(x:number,y:number,width:number,height:number,col:core.Color) {
+        if(this.stage.world.active) {
+            this.stage.world.Quad(-2,x+width/2,y+height/2,width,height,col);
+            return;
+        }
+        this.c.FillRect(x*this.s,y*this.s,width*this.s,height*this.s,col);
+    }
+    def Panel(x:number,y:number,width:number,height:number,active=false) {
+        var edge=core.Color(0.74,0.79,0.98,0.48);
+        if(active) { edge=this.gold; }
+        this.c.FillRoundedRect(x*this.s,y*this.s,width*this.s,height*this.s,4*this.s,this.dark);
+        this.c.StrokeRoundedRect(x*this.s,y*this.s,width*this.s,height*this.s,4*this.s,edge,this.s*0.85);
+    }
+    def Text(a:string,x:number,y:number,size=12,color:core.Color=null) {
+        if(color==null) { color=this.cream; }
+        var l=this.label.SetText(a).FontSize(size).Color(color);
+        l.Measure(this.ctx,640*this.s,60*this.s);
+        var m=this.ctx.Font.MeasureText(a,size*this.s);
+        l.Arrange(this.ctx,x*this.s-m.Width/2,y*this.s-m.Height/2,m.Width+2,m.Height+2);
+        l.Render(this.ctx);
+    }
+    def Glow(x:number,y:number,r:number,col:core.Color) {
+        if(this.stage.world.active) {
+            this.stage.world.Quad(-1,x,y,2*r,2*r,col);
+            return;
+        }
+        this.c.DrawTexture(this.halo,(x-r)*this.s,(y-r)*this.s,r*2*this.s,r*2*this.s,col);
+    }
+    def Sprite(n:number,x:number,y:number,z=1,tint:core.Color=null) {
+        if(this.stage.world.active) {
+            this.stage.world.Quad(n,x,y-42*z,96*z,96*z,tint);
+            return;
+        }
+        var size=96*this.s*z;
+        this.c.DrawTexture(this.atlas,math.Round((x-48*z)*this.s),math.Round((y-90*z)*this.s),size,size,tint,(n%10)*96,math.Floor(n/10)*96,96,96);
+    }
+    def Icon(n:number,x:number,y:number,z=1,color:core.Color=null) { this.Sprite(60+n,x,y+14*z,z,color); }
+    def Scale(y:number,z:number) { return this.stage.Scale(y,z); }
+    def X(x:number,y:number,z:number) { return 320+(x-this.cam-320)*this.Scale(y,z); }
+    def Y(y:number,z:number) { return this.stage.Height(y,z); }
+    def Landscape(g:w.World) {
+        var r=g.room; var t=this.t;
+        for(var i=0;i<r.doors.Length && !g.trial;i+=1) {
+            var d=r.doors[i]; this.stage.world.Anchor(d.y,0); var x=this.X(d.x,d.y,0); var y=this.Y(d.y,0); var col=this.blue;
+            if(d.side=="left") { x+=15; }
+            if(d.side=="right") { x-=15; }
+            var closed=d.lock!="" && !g.defeated.Contains(d.lock);
+            if(closed) { col=core.Color(1,0.25,0.4); }
+            this.Glow(x,y-37,76,col); this.Sprite(58,x,y);
+            if(closed) { this.Icon(9,x,y-35); }
+            else { this.Icon(7,x,y-36+math.Sin(t*4)*4,0.65,col); }
+        }
+        if(r.goal>=0) {
+            this.stage.world.Anchor(r.goalY,0);
+            var gx=this.X(r.goal,r.goalY,0); var gy=this.Y(r.goalY,0);
+            this.Glow(gx,gy-45,98,this.gold);
+            this.Sprite(58,gx,gy,1.4); this.Icon(6,gx,gy-50,1.45);
+        }
+        for(var i=0;i<r.seats.Length;i+=1) {
+            var b=r.seats[i]; var x=this.X(b.x,b.y,0); var by=this.Y(b.y,0);
+            this.stage.world.Anchor(b.y,0); this.stage.world.Contact(b.x,b.y,0,52); this.Glow(x,by-28,65,core.Color(1,0.84,0.41,0.6));
+            this.Sprite(56,x,by); this.Icon(7,x,by-54+3*math.Sin(t*3),0.58,this.gold);
+        }
+        for(var i=0;i<r.devices.Length;i+=1) {
+            var d=r.devices[i]; var x=this.X(d.x,d.y,d.z); var y=this.Y(d.y,d.z);
+            if(x< -60 || x>700) { continue; }
+            this.stage.world.Anchor(d.y,d.z);
+            this.stage.world.Contact(d.x,d.y,d.z,50);
+            var frame=163+d.kind; var tint=this.cream;
+            if(d.kind==3 && d.phase<0) { frame=168; }
+            if(d.kind==2 && d.clock>0) { tint=this.dim; }
+            this.stage.world.Body(frame,d.x,d.y,d.z,1,tint);
+            if(d.kind==1) {
+                var time=(g.tick+d.phase)%150;
+                if(time>=72) { this.Glow(x,y-12,48,core.Color(1,0.25,0.06,0.9)); }
+                if(time>=108) { this.Sprite(169+math.Floor(time/5)%3,x,y,1.2); }
+                else if(time>=72) { this.Icon(7,x,y-22,0.52+time%9*0.06,core.Color(1,0.31,0.24)); }
+            }
+            if(d.kind==2 && d.clock<=0) { this.Glow(x,y-21,50,this.blue); }
+            if(d.kind==0 || d.kind==3) {
+                for(var j=0;j<3;j+=1) {
+                    var k=(g.tick*1.5+j*19)%57;
+                    if(d.kind==0) { this.Icon(7,x-17+j*17,y-k,0.33,this.gold); }
+                    if(d.kind==3) { this.Icon(7,x+d.phase*k,y-j*10-12,0.33,this.blue); }
+                }
+            }
+        }
+        for(var i=0;i<r.drops.Length;i+=1) {
+            var d=r.drops[i]; if(d.hp<=0) { continue; }
+            var x=this.X(d.x,d.y,d.z); var y=this.Y(d.y,d.z)-24+3*math.Sin(t*3+i);
+            this.stage.world.Anchor(d.y,d.z); this.stage.world.Contact(d.x,d.y,d.z,22); this.Glow(x,y,38,this.gold); this.Icon(g.book.icons[d.kind],x,y);
+            this.Icon(7,x+11,y-12,0.34);
+        }
+    }
+    def Actors(g:w.World) {
+        this.boss="";
+        for(var i=0;i<g.room.mobs.Length;i+=1) {
+            var e=g.room.mobs[i];
+            if(e.hp<=0) { continue; }
+            this.stage.world.Anchor(e.y,e.z);
+            var x=this.X(e.x,e.y,e.z); var y=this.Y(e.y,e.z);
+            if(x< -90 || x>730) { continue; }
+            var size=1; var col:core.Color=null;
+            if(e.flash>0) { col=core.Color(1,0.43,0.52); }
+            if(e.chill>0) { col=core.Color(0.39,0.84,1); this.Icon(99,x,y-50,0.85); }
+            if(e.boss) {
+                size=1.48; this.boss=g.book.names[e.kind];
+                this.ratio=e.hp/e.maxHp;
+                this.Glow(x,y-62,112,core.Color(0.97,0.73,0.95,0.78));
+                if((e.kind<=3 || e.kind==5 || e.kind==7 || e.kind==10) && e.clock>=38 && e.clock<=61) {
+                    var start=x; if(e.dir<0) { start-=220*this.Scale(e.y,e.z); }
+                    this.Box(start,y-7,220*this.Scale(e.y,e.z),4,core.Color(1,0.25,0.15,0.73));
+                    this.Icon(7,x,y-132,0.92,core.Color(1,0.36,0.31));
+                }
+            } else if(e.hp<e.maxHp) {
+                this.Box(x-15,y-54,30,3,this.dark); this.Box(x-14,y-53,28*e.hp/e.maxHp,1.5,this.gold);
+            }
+            if((e.kind==5 || e.kind==9) && ((e.clock>36 && e.clock<60) || (e.clock>105 && e.clock<129))) {
+                this.Icon(97,x,y-126,1.34); this.Glow(x,y-29,86,this.gold);
+            }
+            if((e.kind==1 && e.clock>=48 && e.clock<70) || (e.kind>=11 && e.clock>=27 && e.clock<50)) { this.Glow(x,y-25,42,this.gold); }
+            this.stage.world.Contact(e.x,e.y,e.z,32*size);
+            var frame=40+e.kind*4; if(e.kind>=4) { frame=100+(e.kind-4)*4; }
+            this.stage.world.Body(frame+math.Floor(e.age/8)%4,e.x,e.y,e.z,size,col);
+        }
+        this.Hero(g);
+        this.Effects(g);
+    }
+    def Hero(g:w.World) {
+        var x=this.X(g.x,g.y,g.z); var n=math.Floor(g.tick/22)%3; var y=this.Y(g.y,g.z);
+        var scale=this.Scale(g.y,g.z);
+        if(g.tick%180>172) { n=3; }
+        if(g.moving) { n=4+math.Floor(g.tick/5)%6; }
+        if(!g.grounded) { n=10; if(g.vy>0) { n=11; } }
+        if(g.attack>0) {
+            n=12+g.chain; if(g.action==1) { n=14; } else if(g.action>=2) { n=15; }
+        }
+        if(g.recoil!=0 || g.mode==3) { n=17; }
+        var foot=g.y;
+        if(g.mode==1 || g.mode==2 || g.mode==5 || g.mode==6) { n=16; foot-=5; }
+        if(g.away && n>=4 && n<=9) { n+=76; }
+        else if(g.dir<0) { n+=20; }
+        if(g.hidden) { n=57; }
+        this.stage.world.Anchor(g.y,g.z);
+        this.stage.world.Contact(g.x,g.y,g.z,39);
+        var tint:core.Color=null;
+        if(g.inv>0 && g.inv%10<4 && !g.hidden) { tint=core.Color(1,0.71,0.89); }
+        this.stage.world.Body(n,g.x,foot,g.z,1,tint);
+        if(g.shield>0 && !g.hidden) {
+            for(var i=0;i<g.shield;i+=1) { this.Icon(91,x+29*(i*2-1),y-23+4*math.Sin(this.t*4+i),0.5); }
+        }
+        if(g.petals>0 || g.halo>0) {
+            for(var i=0;i<7;i+=1) {
+                var a=this.t*4+i*0.8976;
+                if(g.petals>0) { this.Icon(96,x+66*math.Cos(a),y-27+17*math.Sin(a),0.47); }
+                if(g.halo>0) { this.Icon(102,x+51*math.Sin(a),y-45+42*math.Cos(a),0.54); }
+            }
+        }
+        if(g.slow>0) { this.Icon(99,x,y-5,0.55); }
+        if(g.attack>8 && g.action>=4) { this.Icon(g.book.runes[g.action-1],x+g.dir*27,y-42,1.27); }
+        if(g.attack>5 && g.action<=2) {
+            var id=70+g.action; var z=1;
+            if(g.dir<0) { id+=20; }
+            if(g.action==2) { z=1.36; }
+            this.Sprite(id,x+g.dir*22*z*scale,y+(-30+41*z)*scale,z*scale);
+            this.Glow(x+g.dir*35*scale,y-28*scale,49,core.Color(0.4,0.84,1,0.58));
+        }
+    }
+    def Effects(g:w.World) {
+        for(var i=0;i<g.effects.Length;i+=1) {
+            var f=g.effects[i]; var a=f.kind; var px=this.X(f.x,f.y,f.z); var py=this.Y(f.y,f.z); var life=f.ttl/f.life;
+            this.stage.world.Anchor(f.y,f.z);
+            if(a==1 || a==2) { this.Icon(a,px,py); }
+            if(a==3 || a==4) {
+                if(a==3) {
+                    for(var j=1;j<6;j+=1) { this.Icon(6,px-j*f.vx*1.3,py,0.94-j*0.15); }
+                    this.Glow(px,py,73,this.blue); this.Icon(6,px,py,1.85);
+                } else {
+                    this.Glow(px,py,33,core.Color(1,0.25,0.29)); this.Icon(7,px,py,0.78,core.Color(1,0.34,0.23));
+                }
+            }
+            if(a==8) {
+                var id=14; if(f.vx<0) { id+=20; }
+                this.Sprite(id,px,py,this.Scale(f.y,f.z),core.Color(0.57,0.86,1,life*0.59));
+            }
+            if(a==11) {
+                this.Glow(px,py,61,this.blue);
+                this.Icon(97,px,py,1.53);
+                for(var j=1;j<5;j+=1) { this.Icon(7,px-j*f.vx,py+5*math.Sin(this.t*24+j),0.65-j*0.12,this.blue); }
+            }
+            if(a==12) {
+                for(var j=0;j<18;j+=1) {
+                    var angle=j*0.34907;
+                    this.Icon(99,px+148*(1-life)*math.Cos(angle),py+61*(1-life)*math.Sin(angle),0.85*life+0.25);
+                }
+            }
+            if(a==13) {
+                this.Glow(px,py-38,87,this.gold);
+                for(var j=0;j<9;j+=1) {
+                    var offset=math.Sin(j*2+this.t*51)*9;
+                    this.Box(px+offset-2,py-j*24-24,5,25,core.Color(1,0.89,0.52,life));
+                    this.Icon(100,px+offset,py-j*24-14,1.25);
+                }
+            }
+            if(a==14) {
+                this.Icon(101,px,py-f.ttl*9,1.66);
+                this.Glow(px,py-f.ttl*9,56,this.gold);
+            }
+            if(a==15) {
+                this.Glow(px,py-3,46,core.Color(1,0.21,0.12,1));
+                for(var j=0;j<10;j+=1) {
+                    this.Icon(7,px+30*math.Cos(j*0.628),py+12*math.Sin(j*0.628),0.28+0.2*(1-life),core.Color(1,0.23,0.15));
+                }
+            }
+            if(a==16) { this.Sprite(169+math.Floor(f.ttl/5)%3,px,py,1.22); this.Glow(px,py-27,57,this.gold); }
+            if(a==17) {
+                for(var j=-3;j<=3;j+=1) {
+                    var z=j*31; this.stage.world.Anchor(f.y,z);
+                    this.Icon(97,this.X(f.x,f.y,z),this.Y(f.y,z)-10,1.18);
+                }
+            }
+            if(a==18) { this.Glow(px,py,52,this.blue); this.Icon(99,px,py,1.07); }
+            if(a==10) { this.Box(px-12,0,24,py,core.Color(1,0.27,0.43,0.33)); this.Icon(7,px,py-14,0.7); }
+            if((a>=5 && a<=7) || a==9) {
+                var col=this.gold; var r=45; if(a==9) { r=96; } if(a==5) { col=this.blue; }
+                this.Glow(px,py,r*1.35,core.Color(1,0.79,0.51,life));
+                for(var j=0;j<9;j+=1) {
+                    var rad=r*(1-life);
+                    this.Icon(7,px+rad*math.Cos(j*0.698),py+rad*math.Sin(j*0.698),life*0.77+0.1,col);
+                }
+            }
+        }
+    }
+    def Air(g:w.World) {
+        for(var i=0;i<45;i+=1) {
+            var x=(i*137.3+this.t*9+950-this.cam*0.28)%690-25;
+            var y=273-((i*37+this.t*(7+i%4))%221);
+            var a=0.56+0.43*math.Sin(this.t*2+i);
+            if(g.room.sky=="sakura" || g.room.sky=="frost") {
+                y=315-y; x+=13*math.Sin(i+this.t);
+                if(g.room.sky=="sakura") { this.Icon(96,x,y,0.24,core.Color(1,0.83,0.95,a)); }
+                else { this.Icon(99,x,y,0.26,core.Color(0.86,1,1,a)); }
+                continue;
+            }
+            this.Glow(x,y,10,core.Color(1,0.75,0.25,a));
+            this.Box(x,y,1.6,1.6,core.Color(1,1,0.72,a));
+        }
+        if(g.room.tower && g.lift>160) { return; }
+        for(var i=-1;i<3;i+=1) {
+            var x=i*492-(this.cam*1.13)%492;
+            this.c.DrawTexture(this.hedge,x*this.s,(239+g.lift)*this.s,492*this.s,244*this.s,core.Color(0.47,0.56,0.7,0.99));
+        }
+    }
+
+    def SpellBook(g:w.World,o:config.Settings) {
+        var key=o.keys;
+        this.Panel(66,39,508,277,true);
+        this.Text("星 辉 背 包",320,63,19,this.gold);
+        this.Text("已习得  "+text.FormatInt(g.learned.Length)+" / "+text.FormatInt(g.spells.Length),504,65,11,this.dim);
+        for(var i=0;i<g.spells.Length;i+=1) {
+            var x=132+i%5*94; var y=83+math.Floor(i/5)*76;
+            this.Panel(x-43,y,86,70,i==g.cursor);
+            if(i<g.learned.Length) {
+                var id=g.learned[i]; this.Icon(g.book.runes[id],x,y+18,1.07);
+                this.Text(g.spells[id],x,y+40,12);
+                var cost=g.book.costs[id];
+                for(var j=0;j<cost;j+=1) { this.Icon(7,x+(j-(cost-1)/2)*11,y+56,0.45); }
+                var slot=g.slots.IndexOf(id);
+                if(slot>=0) { this.Text(key[7+slot],x+31,y+12,11,this.gold); }
+            } else { this.Icon(9,x,y+24,0.76,this.dim); this.Text("未解锁",x,y+49,11,this.dim); }
+        }
+        this.Text(g.book.lore[g.learned[g.cursor]],320,252,14,this.blue);
+        this.Text(key[0]+" / "+key[1]+"   选择       "+key[7]+" / "+key[8]+" / "+key[9]+"   装配或交换       "+key[5]+"   返回",320,289,12);
+    }
+    def BenchMenu(g:w.World,o:config.Settings) {
+        var key=o.keys; var shop=g.mode==6;
+        var title="星 门 传 送"; var action="传送";
+        if(shop) { title="星 砂 商 店"; action="购买"; }
+        this.Panel(118,32,404,296,true);
+        this.Text(title,320,57,18,this.gold);
+        this.Icon(92,454,57,0.79); this.Text(text.FormatInt(g.coins),482,58,12,this.gold);
+        if(shop) {
+            for(var i=0;i<6;i+=1) {
+                var y=92+i*26;
+                if(i==g.cursor) { this.Panel(144,y-12,352,24,true); }
+                this.Icon(g.book.icons[i],173,y,0.8); this.Text(g.items[i],232,y,12);
+                this.Text("持有   "+text.FormatInt(g.bag[i]),344,y,11,this.dim);
+                this.Text(text.FormatInt(g.book.prices[i])+"   星砂",452,y,12,this.gold);
+            }
+            var desc=g.book.descriptions[g.cursor]; if(g.timeout>0) { desc=g.notice; }
+            this.Text(desc,320,259,13,this.blue);
+        } else {
+            var count=g.stops.Length; var start=math.Max(0,math.Min(g.cursor-3,count-7));
+            for(var j=start;j<math.Min(count,start+7);j+=1) {
+                var y=91+(j-start)*23; var r=g.atlas.Find(g.stops[j]);
+                if(j==g.cursor) { this.Panel(148,y-11,344,22,true); }
+                this.Text(text.FormatInt(j+1),174,y,10,this.dim);
+                this.Text(r.name,300,y,12);
+                var label=""; if(r.seats.Length>1) { label="长椅 "+text.FormatInt(g.spots[j]+1); }
+                if(g.room.id==r.id && g.x==r.seats[g.spots[j]].x) { label="当前位置"; }
+                this.Text(label,440,y,11,this.gold);
+            }
+            this.Text("已探索   "+text.FormatInt(g.visited.Length)+" / "+text.FormatInt(g.atlas.rooms.Length)+"   间     ·     已点亮   "+text.FormatInt(count)+"   处",320,259,12,this.blue);
+        }
+        this.Text(key[2]+" / "+key[3]+"  选择      "+key[0]+" / "+key[1]+"  翻页      "+key[4]+"  "+action+"      "+key[5]+"  返回",320,300,12);
+    }
+    // A scaled side elevation. The small diamonds mark rest stops,
+    // the gold bar is the last solid landing and cyan is the next one.
+    def Altitude(g:w.World,o:config.Settings) {
+        var r=g.room; var span=math.Max(1,268-r.top);
+        this.Panel(564,67,64,148);
+        this.Text("升空",596,80,11,this.gold);
+        for(var i=0;i<r.floor.Length;i+=1) {
+            var p=r.floor[i]; var row=94+(p.y-r.top)/span*94;
+            var col=this.dim;
+            if(i==g.ledge) { col=this.gold; }
+            if(i==g.ledge+1) { col=this.blue; }
+            this.Box(570+p.x*52/r.width,row,(p.end-p.x)*52/r.width,1.6,col);
+        }
+        for(var j=0;j<r.seats.Length;j+=1) {
+            var b=r.seats[j];
+            this.Icon(7,570+b.x*52/r.width,92+(b.y-r.top)/span*94,0.28,this.gold);
+        }
+        this.Icon(8,570+g.x*52/r.width,91+math.Clamp((g.y-r.top)/span,0,1)*94,0.29);
+        this.Text(text.FormatInt(g.ledge+1)+" / "+text.FormatInt(r.floor.Length),596,202,11,this.gold);
+        if(g.ledge+1>=r.floor.Length) { return; }
+        var p=r.floor[g.ledge+1]; var z=(p.farZ+p.nearZ)/2;
+        var x=math.Clamp(this.X((p.x+p.end)/2,p.y,z),24,541);
+        var y=math.Clamp(this.Y(p.y,z)-39+3*math.Sin(this.t*5),67,279);
+        var title="上行";
+        if(g.z<p.farZ+3) { title=o.keys[3]+"  近"; }
+        if(g.z>p.nearZ-3) { title=o.keys[2]+"  远"; }
+        if(g.ledge+2==r.floor.Length) { title="塔顶"; }
+        this.Panel(x-22,y-10,44,19,true); this.Text(title,x,y-1,10,this.gold);
+        for(var i=0;i<5;i+=1) { this.Box(x-5+i,y+10+i,10-2*i,1.4,this.gold); }
+    }
+    def Hud(g:w.World,o:config.Settings) {
+        var key=o.keys;
+        if(g.room.tower && g.mode==0 && !g.wheel) { this.Altitude(g,o); }
+        var starStep=11.25;
+        this.Panel(12,11,8+math.Max(18*g.hpMax,starStep*g.mpMax),45);
+        this.Panel(559,36,69,20); this.Icon(92,573,46,0.72); this.Text(text.FormatInt(g.coins),603,46,12,this.gold);
+        if(g.wings) { this.Icon(95,26,70,0.82); }
+        for(var i=0;i<g.hpMax;i+=1) {
+            var col:core.Color=null;
+            if(i>=g.hp) { col=core.Color(0.38,0.42,0.57); }
+            this.Icon(8,25+18*i,24,0.74,col);
+        }
+        for(var i=0;i<g.mpMax;i+=1) {
+            var col=this.cream;
+            if(i>=g.mp) { col=core.Color(0.29,0.33,0.5); }
+            this.Icon(7,16+starStep*(i+0.5),43,0.395,col);
+        }
+        this.Panel(559,12,69,20); this.Text("Tab   设置",593,22,11);
+        if(g.mode<=1) { this.Panel(483,12,70,20); this.Text(key[11]+"   地图",518,22,11); }
+        for(var i=0;i<4;i+=1) {
+            var x=485+i*38; var id=g.selected; var button=key[6];
+            if(i>0) { id=g.slots[i-1]; button=key[6+i]; }
+            this.Panel(x,308,32,36,i==0);
+            if(id>=0) {
+                if(i==0) { this.Icon(g.book.icons[id],x+14,321,0.86); this.Text(text.FormatInt(g.bag[id]),x+26,328,11,this.gold); }
+                else { var tint=this.cream;
+                    if(g.mp<g.book.costs[id]) { tint=core.Color(0.49,0.5,0.63); }
+                    this.Icon(g.book.runes[id],x+16,320,0.85,tint);
+                    for(var j=0;j<g.book.costs[id];j+=1) { this.Box(x+3+j*5,331,3,1.3,this.blue); } }
+            } else if(i>0) { this.Icon(9,x+16,321,0.61,this.dim); }
+            this.Text(button,x+16,338,10,this.cream);
+        }
+        if(this.boss!="") {
+            this.Panel(209,12,222,35); this.Text(this.boss,320,25,13,this.gold);
+            if(this.ratio>0) { this.Box(221,37,198*this.ratio,3,core.Color(1,0.34,0.43)); }
+        } else if(g.banner>0) {
+            this.Panel(251,14,138,25); this.Text("·     "+g.room.name+"     ·",320,26,14,this.gold);
+        }
+        var hint="";
+        if(g.hidden) { hint=key[6]+"   离开纸箱"; }
+        else if(g.grounded && g.Spring()) { hint=key[5]+"   借弹跳花高跳"; }
+        else if(g.Chair()>=0) { hint=key[10]+"   坐下休息"; }
+        else if(g.Door()>=0) { hint=key[10]+"   前往 "+g.atlas.Find(g.room.doors[g.Door()].to).name; }
+        else if(g.timeout>0) { hint=g.notice; }
+        else if(g.tick<440 && this.boss=="") { hint=key[2]+key[0]+key[3]+key[1]+"  移动     "+key[4]+"  攻击     "+key[5]+"  跳跃     长按 "+key[6]+"  选道具"; }
+        if(g.mode==1) {
+            var title="已恢复并存档"; if(!g.saved) { title="休息中"; }
+            hint=title+"    "+key[4]+"  魔法     "+key[2]+"  传送     "+key[3]+"  商店     "+key[7]+"  连战     "+key[5]+"  离开";
+            if(g.timeout>0) { hint=g.notice; }
+        }
+        if(g.trial) { hint="首领连战   "+text.FormatInt(g.round+1)+" / "+text.FormatInt(g.arenas.Length)+"     道具返还     "+key[10]+"  退出"; }
+        if(hint!="" && !g.wheel && g.mode<2) {
+            var width=this.ctx.Font.MeasureText(hint,12*this.s).Width/this.s+27;
+            this.Panel(18,313,width,26); this.Text(hint,18+width/2,326,12);
+        }
+        if(g.wheel) {
+            var x=math.Clamp(this.X(g.x,g.y,g.z),121,519); var y=math.Max(34,this.Y(g.y,g.z)-106*this.Scale(g.y,g.z));
+            this.Panel(x-119,y-28,238,58);
+            for(var i=0;i<6;i+=1) {
+                var px=x-92.5+i*37;
+                this.Panel(px-16,y-23,32,32,i==g.selected);
+                var col=this.cream;
+                if(g.bag[i]<=0) { col=core.Color(0.54,0.54,0.68,0.58); }
+                this.Icon(g.book.icons[i],px-2,y-9,0.9,col);
+                this.Text(text.FormatInt(g.bag[i]),px+10,y+2,11,this.gold);
+            }
+            var name="暂无道具"; if(g.selected>=0) { name=g.items[g.selected]; }
+            this.Text(key[0]+"    ‹    "+name+"    ›    "+key[1],x,y+19,11);
+        }
+        if(g.mode>=2 || o.menu) { this.Box(0,0,640,360,core.Color(0.035,0.045,0.15,0.49)); }
+        if(o.menu) { this.Menu(o); return; }
+        if(g.mode==2) { this.SpellBook(g,o); }
+        if(g.mode==5 || g.mode==6) { this.BenchMenu(g,o); }
+        if(g.mode==3 || g.mode==4) {
+            this.Panel(186,124,268,112,true);
+            if(g.mode==3) { this.Text("星光渐息",320,159,22); this.Text(key[5]+"   回到休息点",320,203,13,this.gold); }
+            else { this.Text("双曜重归天际",320,159,22,this.gold); this.Text("通关   ·   "+key[5]+"  继续探索",320,203,13); }
+        }
+        if(g.fade>0) { this.Box(0,0,640,360,core.Color(0.08,0.1,0.22,g.fade/16)); }
+    }
+    def Bank(x:number,y:number,width:number,slope:number,tint:core.Color) {
+        // Lower the left side into the water instead of exposing the tile edge.
+        for(var i=0;i<64;i+=1) {
+            var offset=math.Max(0,1-i/24);
+            var left=math.Round((x+width*i/64)*this.s);
+            var right=math.Round((x+width*(i+1)/64)*this.s);
+            if(left>640*this.s) { break; }
+            this.c.DrawTexture(this.hedge,left,math.Round((y+slope*offset*offset)*this.s),
+                right-left,width*this.s/2,tint,i*6,0,6,192);
+        }
+    }
+    def TitleScreen(menu:title.Title,o:config.Settings) {
+        var t=menu.clock;
+        var lamp=core.Color(1,0.81,0.4,0.65+0.13*math.Sin(t*3));
+        // Layers of flowers, a lamplit bench and Gemini overlooking the lake.
+        this.Bank(258,192,484,128,this.cream);
+        this.Sprite(59,556,293,2.28); this.Glow(613,156,103,lamp);
+        this.Sprite(56,478,300,2.33);
+        this.Glow(475,232,124,core.Color(1,0.84,0.61,0.53));
+        var idle=20+math.Floor(t*2.4)%3;
+        if(t%3.8>3.66) { idle=23; }
+        this.Sprite(idle,475,298,2.45);
+        this.Bank(210,198,620,101,core.Color(0.62,0.66,0.81,1));
+        for(var i=0;i<39;i+=1) {
+            var x=(97*i+t*6)%660-10;
+            var y=365-(i*43+t*(6+i%5))%379;
+            var a=0.43+0.38*math.Sin(i*5+t*1.55);
+            if(x<250 && y>35 && y<301) { continue; }
+            this.Glow(x,y,15,core.Color(1,0.73,0.34,a));
+            this.Icon(7,x,y,0.13+0.18*a,core.Color(1,0.95,0.64,a));
+        }
+        this.Icon(6,143,31,1.22);
+        this.Glow(143,31,44,lamp);
+        for(var sign=-1;sign<=1;sign+=2) {
+            this.Icon(7,143+sign*25,31,0.39,this.gold);
+            this.Box(143+sign*56-23,30.65,46,0.7,this.gold);
+        }
+        this.Text("晴星之旅",144,81,43,this.dark);
+        this.Text("晴星之旅",143,79,43,this.cream);
+        this.Text("G  E  M  I  N  I",143,112,14,this.gold);
+        for(var i=0;i<4;i+=1) {
+            var y=156+34*i; var col=this.cream;
+            if(i==menu.row) {
+                var pulse=math.Sin(t*4)*2;
+                this.Box(56,y-15,174,30,core.Color(0.32,0.33,0.58,0.49));
+                this.Box(56,y-15,174,0.8,this.gold);
+                this.Box(56,y+14,174,0.8,this.gold);
+                this.Icon(6,72+pulse,y,0.59);
+                this.Icon(6,214-pulse,y,0.59);
+                col=this.gold;
+            }
+            if(i==1 && !menu.game.saved) { col=core.Color(0.54,0.58,0.72); }
+            this.Text(menu.labels[i],143,y,16,col);
+        }
+        var status=menu.message;
+        if(status=="" && menu.row==1) {
+            status="暂无存档";
+            if(menu.game.saved) {
+                status=menu.game.room.name+"   ·   已探索 "+text.FormatInt(menu.game.visited.Length)+" 间";
+            } else if(menu.unreadable) { status="存档读取失败"; }
+        }
+        if(status!="") { this.Text(status,143,294,12,this.gold); }
+        this.Text("W / S   选择       Enter   确认",143,331,11,this.dim);
+        if(o.menu) {
+            this.Box(0,0,640,360,core.Color(0.035,0.045,0.15,0.65));
+            this.Menu(o);
+        }
+    }
+    def Confirm(menu:title.Title) {
+        this.Box(0,0,640,360,core.Color(0.035,0.045,0.15,0.58));
+        this.Panel(156,104,328,152,true);
+        var heading="开始新游戏？"; var detail="将替换当前进度，原存档会保留一份备份。";
+        var button="开始新游戏";
+        if(menu.dialog==2) {
+            heading="返回主界面？"; detail="上次存档之后的进度将会丢失。"; button="返回主界面";
+        }
+        this.Text(heading,320,132,19,this.gold);
+        this.Text(detail,320,164,12);
+        this.Panel(215,194,99,28,!menu.accept); this.Text("取消",264,208,13);
+        this.Panel(326,194,99,28,menu.accept); this.Text(button,376,208,13);
+        this.Text("A / D   选择      Enter   确认      Esc   取消",320,239,10,this.dim);
+    }
+    def Route(a:maps.Point,b:maps.Point,edge:maps.Link,wide:bool) {
+        var s=this.s;
+        var col=core.Color(0.53,0.81,0.95);
+        if(edge.portal && !wide) { col=core.Color(0.86,0.69,1); }
+        if(edge.locked) { col=core.Color(1,0.48,0.47); }
+        this.c.DrawLine(a.x*s,a.y*s,b.x*s,b.y*s,this.dark,5*s);
+        this.c.DrawLine(a.x*s,a.y*s,b.x*s,b.y*s,col,1.35*s);
+        var x=(a.x+b.x)/2; var y=(a.y+b.y)/2;
+        if(edge.locked) { this.Icon(9,x,y,0.55); }
+        else if(edge.portal && !wide) { this.Icon(7,x,y,0.43,col); }
+    }
+    def MapPoint(chart:maps.Chart,i:number) {
+        var p=chart.points[i]; var x=p.x; var y=p.y;
+        var w0=chart.width; var h=chart.height; var z=chart.scale;
+        var l=x-w0/2; var top=y-h/2;
+        if(l>628 || l+w0<12 || top>270 || top+h<53) { return; }
+        var edge=core.Color(0.44,0.61,0.83); var fill=core.Color(0.09,0.14,0.26);
+        var txt=this.cream;
+        if(p.here) { fill=core.Color(0.07,0.25,0.35); edge=this.blue; txt=this.blue; }
+        if(i==chart.focus) {
+            edge=this.gold; txt=this.gold;
+            this.Glow(x,y,w0*1.14,core.Color(1,0.72,0.3,0.37));
+        }
+        this.c.FillRoundedRect(l*this.s,top*this.s,w0*this.s,h*this.s,4*this.s,fill);
+        if(chart.zoom==0) {
+            this.c.DrawTexture(this.stage.scenery[p.room.skyIndex],(l+3)*this.s,(top+3)*this.s,(w0-6)*this.s,44*this.s);
+            this.Box(l+3,top+36,w0-6,11,core.Color(0.045,0.064,0.18,0.72));
+            this.Text(text.FormatInt(p.count)+" 间",x,top+41,9,this.cream);
+            this.Text(p.name,x,y+23,13,txt);
+        } else {
+            var r=p.room; var label="通路";
+            if(r.tower) { label="高塔"; }
+            else if(r.goal>=0) { label="终点"; }
+            else if(p.exits>2) { label="岔路"; }
+            if(p.boss>=0) {
+                label="首领";
+                if(p.cleared) { label="已击败"; }
+                var frame=40+4*p.boss;
+                if(p.boss>=4) { frame=100+4*(p.boss-4); }
+                this.Sprite(frame,x-17*z,y+16*z,0.18*z);
+                this.Text(label,x+9*z,y+9*z,10*z,this.gold);
+            } else if(r.seats.Length>0) {
+                var col=this.dim; if(p.seat) { col=this.gold; }
+                this.Sprite(56,x-15*z,y+15*z,0.28*z,col);
+                this.Text(label,x+8*z,y+9*z,10*z,col);
+            } else {
+                this.Text(label,x,y+9*z,10*z,this.dim);
+            }
+            var size=12*z;
+            var measure=this.ctx.Font.MeasureText(p.name,size*this.s);
+            if(measure.Width>(w0-7)*this.s) { size*=(w0-7)*this.s/measure.Width; }
+            this.Text(p.name,x,y-8*z,size,txt);
+        }
+        var stroke=1;
+        if(i==chart.focus) { stroke=1.65; }
+        this.c.StrokeRoundedRect(l*this.s,top*this.s,w0*this.s,h*this.s,4*this.s,edge,stroke*this.s);
+        if(p.here) {
+            var pinY=top-4+math.Sin(chart.clock*3)*1.6;
+            this.c.FillCircle(x*this.s,pinY*this.s,10*this.s,this.dark);
+            this.c.StrokeCircle(x*this.s,pinY*this.s,10*this.s,this.blue,this.s);
+            this.c.DrawTexture(this.atlas,(x-9)*this.s,(pinY-9)*this.s,18*this.s,18*this.s,this.cream,29,29,39,39);
+        }
+        if(i==chart.focus) {
+            this.Icon(7,l,y,0.48,this.gold); this.Icon(7,l+w0,y,0.48,this.gold);
+        }
+    }
+    def MapScreen(g:w.World,chart:maps.Chart,o:config.Settings) {
+        var key=o.keys;
+        var sel=chart.points[chart.focus];
+        var r=sel.room;
+        var backdrop=this.stage.scenery[r.skyIndex];
+        this.c.DrawTexture(backdrop,0,0,640*this.s,360*this.s);
+        this.Box(0,0,640,360,core.Color(0.035,0.06,0.15,0.85));
+        var grid=core.Color(0.54,0.7,1,0.08);
+        for(var j=0;j<20;j+=1) { this.Box(16+j*32,52,0.6,219,grid); }
+        for(var j=0;j<7;j+=1) { this.Box(12,65+j*32,616,0.6,grid); }
+        for(var j=0;j<64;j+=1) {
+            var alpha=0.4+math.Sin(chart.clock*1.8+j*2.58)*0.22;
+            this.Icon(7,16+(j*163)%610,59+(j*j*71+j*11)%207,0.10+j%4*0.045,core.Color(0.8,0.9,1,alpha));
+        }
+        this.c.PushClip(12*this.s,53*this.s,616*this.s,217*this.s);
+        for(var j=0;j<chart.links.Length;j+=1) {
+            var e=chart.links[j];
+            this.Route(chart.points[e.a],chart.points[e.b],e,chart.zoom==0);
+        }
+        for(var j=0;j<chart.points.Length;j+=1) { this.MapPoint(chart,j); }
+        this.c.PopClip();
+        this.Box(0,0,640,51,this.dark);
+        this.Box(14,50,612,0.8,core.Color(0.82,0.74,0.54,0.61));
+        this.Icon(6,33,26,1.07);
+        this.Text(chart.heading,107,26,19,this.gold);
+        this.Text(chart.sub,283,26,12,this.dim);
+        this.Panel(422,14,63,28); this.Text("定位",453,28,12);
+        this.Panel(494,14,32,28); this.Text("−",510,27,18);
+        this.Panel(535,14,32,28); this.Text("+",551,27,18);
+        this.Panel(578,14,40,28); this.Text("关闭",598,28,11);
+        this.Box(0,271,640,89,this.dark);
+        this.Box(14,271,612,0.8,core.Color(0.82,0.74,0.54,0.61));
+        var place=sel.name;
+        if(sel.here) { place="当前位置  ·  "+place; }
+        var info="";
+        if(chart.zoom==0) {
+            info="点击大关或放大，查看已到访的房间";
+        } else {
+            if(sel.boss>=0) {
+                info=g.book.names[sel.boss];
+                if(sel.cleared) { info+="  ·  已击败"; }
+            }
+            if(r.tower) { info="纵向关卡"; }
+            if(r.seats.Length>0) {
+                if(info!="") { info+="    "; }
+                if(sel.seat) { info+="已点亮长椅"; } else { info+="有休息点"; }
+            }
+            if(sel.neighbors!="") { info+="    通往 "+sel.neighbors; }
+            if(info=="") { info="已到访"; }
+        }
+        this.Text(place,137,294,15,this.gold);
+        this.Text(info,418,294,12,this.cream);
+        var help="方向键  选择";
+        if(chart.maxX>0 || chart.maxY>0) { help+="     拖动  平移"; }
+        this.Text(help+"      滚轮 / "+key[4]+" / "+key[5]+"  缩放      "+key[10]+"  定位      "+key[11]+" / Esc  关闭",320,333,12,this.dim);
+    }
+    def Menu(o:config.Settings) {
+        this.Panel(82,34,476,292,true);
+        this.Text("旅  行  设  置",320,59,20,this.gold);
+        for(var i=0;i<o.labels.Length;i+=1) {
+            var x=102; var y=89+i*22;
+            if(i>=9) { x=327; y-=198; }
+            var col=this.dim;
+            if(o.row==i) { this.Panel(x,y-11,211,22,true); col=this.gold; }
+            this.Text(o.labels[i],x+48,y,12,col); this.Text(o.Value(i),x+152,y,12,col);
+        }
+        this.Box(104,282,432,1,core.Color(0.52,0.58,0.78,0.52));
+        var msg="方向键   选择 / 修改      Enter   改键      Tab / Esc   返回";
+        if(o.error!="") { msg=o.error; }
+        this.Text(msg,320,301,11);
+    }
+    def DisposeTargets() {
+        if(this.surface!=null) { this.frame.Dispose(); this.surface.Dispose(); }
+    }
+    def Draw(g:w.World,o:config.Settings,target:render.RenderTarget=null,menu:title.Title=null) {
+        var device=this.app.Device; var width=o.sizes[o.res]; var height=width*9/16;
+        if(this.surface==null || width!=this.surface.Width) {
+            this.DisposeTargets();
+            this.surface=render.RenderTarget.Create(device,width,height);
+            this.frame=this.surface.GetColorTexture();
+        }
+        var m=this.app.Window.GetMetrics(); var w0=m.PixelWidth; var h0=m.PixelHeight;
+        if(target!=null) { w0=target.Width; h0=target.Height; }
+        else {
+            if(m.Minimized || w0<1 || h0<1) { return; }
+            var sz=device.GetSize();
+            if(sz.Width!=w0 || sz.Height!=h0) { device.Resize(w0,h0); }
+        }
+        this.s=width/640; this.ctx.DisplayScale=this.s; this.t=g.tick/60;
+        this.cam=math.Round(math.Clamp(g.x-289,0,g.room.width-640)+math.Sin(g.tick*5)*g.shake*0.37);
+        this.stage.lift=g.lift;
+        var margin=300/this.Scale(g.y,g.z);
+        this.cam=math.Clamp(this.cam,g.x-320-margin,g.x-320+margin);
+        device.BeginFrame();
+        try {
+            var home=menu!=null && menu.active;
+            var chartOpen=menu!=null && menu.chart.open;
+            if(home) {
+                this.sky.SetVec4("u_time",menu.clock);
+                this.lens.OrthoHeight=360;
+                this.app.Graphics.Render(this.titleScene,this.lens,this.surface);
+            } else if(!chartOpen) {
+                this.stage.Begin(g.room,this.cam,this.t,g.lift);
+                this.Landscape(g); this.Actors(g);
+                this.stage.Draw(this.surface);
+            }
+            // Preserve the depth-tested scene without blending its alpha a second time.
+            device.BeginPass(this.surface);
+            try {
+                if(home) { this.TitleScreen(menu,o); }
+                else if(chartOpen) { this.MapScreen(g,menu.chart,o); }
+                else { this.Air(g); this.Hud(g,o); }
+                if(menu!=null && menu.dialog!=0) { this.Confirm(menu); }
+            } finally { device.EndPass(); }
+            // Composite RGB once. UI blending also writes coverage into the surface alpha channel.
+            this.blit.Map=this.frame;
+            this.lens.OrthoHeight=math.Max(360,640*h0/w0);
+            this.app.Graphics.Render(this.output,this.lens,target);
+        } finally { device.EndFrame(); }
+    }
+    def Close() { this.DisposeTargets(); this.c.Dispose();  }
+}

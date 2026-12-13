@@ -1,0 +1,39 @@
+import game from "./game/World";
+import stdio;
+import math;
+import text;
+
+// Traverse every consecutive pair in the tower data without wings or spells.
+def main() {
+    var g=game.World(); var k=game.KeyState(); var count=0;
+    for(var i=0;i<g.atlas.rooms.Length;i+=1) {
+        var r=g.atlas.rooms[i];
+        if(!r.tower) { continue; }
+        for(var n=0;n<r.mobs.Length;n+=1) { r.mobs[n].hp=0; }
+        for(var j=1;j<r.floor.Length;j+=1) {
+            var a=r.floor[j-1]; var b=r.floor[j];
+            var x=(a.x+a.end)/2; var target=(b.x+b.end)/2;
+            var dir=1; if(x>target) { dir=-1; }
+            var spring=a.y-b.y>95;
+            if(!spring) { x+=dir*36; }
+            if(j==1) { x=target; }
+            g.Enter(r.id,x,a.y); g.fade=0; g.inv=200;
+            g.z=(a.farZ+a.nearZ)/2;
+            k.Clear(true);
+            k.tap[5]=true;
+            for(var f=0;f<90;f+=1) {
+                if(f>0 && g.grounded) { break; }
+                if(g.x<target-3) { k.held[1]=true; }
+                if(g.x>target+3) { k.held[0]=true; }
+                var z=(b.farZ+b.nearZ)/2;
+                if(f>0 && g.z<z-3) { k.held[3]=true; }
+                if(g.z>z+3) { k.held[2]=true; }
+                g.Step(k); k.Clear(true);
+            }
+            if(g.y!=b.y || !g.grounded) { throw Error(r.id+" jump "+text.FormatInt(j)+" missed"); }
+            count+=1;
+        }
+    }
+    stdio.Console.PrintLine(text.FormatInt(count)+" tower jumps OK");
+}
+

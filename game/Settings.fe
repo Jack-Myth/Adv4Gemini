@@ -1,0 +1,94 @@
+import stdio;
+import math;
+import json;
+import text;
+import window;
+import w from "./World";
+export class Settings {
+    var keys:Array<string> = [];
+    var sizes:Array<number> = [];
+    var labels:Array<string> = [];
+    var res=2; var size=2; var screen=false; var sound=true;
+    var menu=false; var row=0; var binding=false; var changed=false;
+    var path=""; var error="";
+    def Reset() { this.keys=["A","D","W","S","J","K","L","U","I","O","F","M"]; }
+    def Settings(path="") {
+        this.path=path;
+        this.Reset();
+        this.sizes=[640,960,1280,1600,1920,2560];
+        this.labels=["渲染分辨率","窗口大小","全屏","音乐与音效","向左","向右","往远处走","往近处走","普通攻击","跳跃","使用道具","魔法一","魔法二","魔法三","交互 / 休息","地图","重置键位"];
+        if(path!="" && stdio.IO.Exists(path)) {
+            try {
+                var d=json.Parse(stdio.IO.ReadAllText(path)) as object;
+                var a=d.keys as Array;
+                var keys:Array<string> = [];
+                for(var i=0;i<math.Min(a.Length,12);i+=1) {
+                    var key=a[i] as string;
+                    if(keys.Contains(key) || key=="" || key=="Tab" || key=="Escape") { throw Error("key"); }
+                    keys.Add(key);
+                }
+                if(keys.Length<11) { throw Error("keys"); }
+                // Leave existing bindings intact even when M is in use.
+                var choices:Array<string> = ["M","N","G","B","P","H","V","X","Z","T","Y","R"];
+                for(var i=0;i<choices.Length && keys.Length==11;i+=1) {
+                    if(!keys.Contains(choices[i])) { keys.Add(choices[i]); }
+                }
+                var res=d.res as number; var size=d.size as number;
+                if(res>=0 && res<this.sizes.Length && size>=0 && size<this.sizes.Length) {
+                    this.res=res; this.size=size;
+                }
+                this.screen=d.screen as bool; this.sound=d.sound as bool; this.keys=keys;
+            } catch(err) { this.error="设置文件无效，已恢复默认"; }
+        }
+    }
+    def Save() {
+        if(this.path=="") { return; }
+        try {
+            if(!stdio.IO.WriteAllText(this.path,json.Stringify({res:this.res,size:this.size,keys:this.keys,screen:this.screen,sound:this.sound},2))) { this.error="无法保存设置"; }
+        } catch(err) { this.error="无法保存设置"; }
+    }
+    def SizeName(i:number) {
+        var width=this.sizes[i]; return text.FormatInt(width)+" × "+text.FormatInt(width*9/16);
+    }
+    def Value(i:number) {
+        if(i==0) { return this.SizeName(this.res); }
+        if(i==1) { return this.SizeName(this.size); }
+        if(i==2) { if(this.screen) { return "开启"; } return "关闭"; }
+        if(i==3) { if(this.sound) { return "开启"; } return "关闭"; }
+        if(i==this.labels.Length-1) { return "Enter"; }
+        if(i==this.row && this.binding) { return "请按键"; }
+        return this.keys[i-4];
+    }
+    def Input(key:string,down:bool,k:w.KeyState) {
+        if(key=="Tab" && down) {
+            k.Clear(true);
+            if(this.binding) { this.binding=false; return; }
+            this.menu=!this.menu; return;
+        }
+        if(!this.menu) {
+            var id=this.keys.IndexOf(key);
+            if(id>=0 && id<k.held.Length) { k.held[id]=down; if(down) { k.tap[id]=true; } }
+            return;
+        }
+        if(!down) { return; }
+        if(this.binding) {
+            var i=this.row-4; var old=this.keys.IndexOf(key);
+            if(old>=0) { this.keys[old]=this.keys[i]; }
+            this.keys[i]=key; this.binding=false; this.Save(); return;
+        }
+        var rows=this.labels.Length;
+        if(key=="Up" || key=="W") { this.row=(this.row+rows-1)%rows; return; }
+        if(key=="Down" || key=="S") { this.row=(this.row+1)%rows; return; }
+        var ok=key=="Return" || key=="Enter" || key=="Space";
+        var delta=1; if(key=="Left" || key=="A") { delta=-1; }
+        else if(!ok && key!="Right" && key!="D") { return; }
+        var n=this.sizes.Length;
+        if(this.row==0) { this.res=(this.res+n+delta)%n; }
+        else if(this.row==1) { this.size=(this.size+n+delta)%n; this.changed=true; }
+        else if(this.row==2) { this.screen=!this.screen; this.changed=true; }
+        else if(this.row==3) { this.sound=!this.sound; }
+        else if(ok && this.row==rows-1) { this.Reset(); }
+        else if(ok) { this.binding=true; }
+        this.Save();
+    }
+}

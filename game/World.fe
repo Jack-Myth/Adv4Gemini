@@ -1,0 +1,846 @@
+import math;
+import catalog from "./Catalog";
+import map from "./Map";
+import text;
+import json;
+import stdio;
+
+export class KeyState {
+    var held: Array<bool> = [];
+    var tap: Array<bool> = [];
+    def KeyState() { for(var i=0;i<11;i+=1) { this.held.Add(false); this.tap.Add(false); } }
+    def Clear(reset=false) {
+        for(var i=0;i<11;i+=1) {
+            this.tap[i]=false;
+            if(reset) { this.held[i]=false; }
+        }
+    }
+}
+
+export class Effect {
+    var vz=0; var marks:Array<string> = []; var z=0; var x=0; var y=0; var vx=0; var vy=0; var kind=0; var ttl=0; var life=0;
+    def Effect(x:number,y:number,k:number,life:number,vx:number,vy:number) {
+        this.x=x; this.y=y; this.kind=k; this.ttl=life; this.life=life; this.vx=vx; this.vy=vy;
+    }
+}
+
+export class World {
+    var book=catalog.Catalog();
+    var hpMax=7; var mpMax=10; var wings=false; var airJump=false; var coins=0; var shield=0;
+    var petals=0; var halo=0; var slow=0;
+    var visited:Array<string> = [];
+    var stops:Array<string> = [];
+    var spots:Array<number> = [];
+    var items: Array<string> = [];
+    var spells: Array<string> = [];
+    var slots: Array<number> = [];
+    var bag: Array<number> = [];
+    var selected=0; var hold=0; var wheel=false;
+    var leavingBox=false;
+    var atlas:map.Atlas; var room:map.Room;
+    var defeated:Array<string> = [];
+    var learned:Array<number> = [];
+    var effects: Array<Effect> = [];
+    var sounds: Array<number> = [];
+    var x=0; var y=0; var z=0; var respawnZ=0; var vy=0; var dir=1; var moving=false; var away=false;
+    var grounded=true; var grace=5; var buffer=0; var fall=0;
+    var hp=7; var mp=10; var inv=0; var recoil=0;
+    var tick=0; var attack=0; var action=0; var serial=0; var chain=0;
+    var checkpoint=""; var sx=0; var sy=0; var hidden=false; var shake=0;
+    var mode=0; // field, seated, backpack, defeated, finish, travel, shop
+    var cursor=0; var delay=0; var notice=""; var timeout=0;
+    var savePath=""; var saved=false; var finished=false; var freeze=0;
+    var respawn=0; var respawnY=0; var lift=0;
+    var ledge=0;
+    var trial=false; var round=0; var arenas:Array<string> = [];
+    var trialBag:Array<number> = []; var trialPick=0; var trialShield=0;
+    def StartTrial() {
+        this.arenas.SetLength(0);
+        for(var i=0;i<this.atlas.rooms.Length;i+=1) {
+            var r=this.atlas.rooms[i];
+            if(r.mobs.Length==1 && r.mobs[0].boss && this.defeated.Contains(r.mobs[0].id) &&
+                r.floor.Length==1 && r.floor[0].x==0 && r.floor[0].end==r.width &&
+                r.seats.Length==0 && r.drops.Length==0 && r.goal<0 && !r.tower) {
+                this.arenas.Add(r.id);
+            }
+        }
+        if(this.arenas.Length==0) { this.Note("击败第一位首领后开放连战"); return; }
+        this.trialBag.SetLength(0);
+        for(var i=0;i<this.bag.Length;i+=1) { this.trialBag.Add(this.bag[i]); }
+        this.trialShield=this.shield; this.trialPick=this.selected;
+        this.trial=true; this.round=0;
+        this.petals=0; this.halo=0; this.BeginRound();
+    }
+    def BeginRound() {
+        var r=this.atlas.Find(this.arenas[this.round]);
+        var e=r.mobs[0];
+        e.hp=e.maxHp; e.x=e.home; e.z=e.startZ; e.dir=-1; e.chill=0; e.clock=0; e.flash=0;
+        this.Enter(r.id,65,e.y); this.mode=0; this.dir=1; this.hidden=false;
+        this.inv=70; this.fade=26;
+    }
+    def EndTrial(won:bool) {
+        this.room.mobs[0].hp=0; this.trial=false;
+        this.hidden=false; this.petals=0; this.halo=0;
+        this.shield=this.trialShield; this.selected=this.trialPick;
+        for(var i=0;i<this.bag.Length;i+=1) { this.bag[i]=this.trialBag[i]; }
+        this.Enter(this.checkpoint,this.sx,this.sy);
+        this.mode=1; this.hp=this.hpMax; this.mp=this.mpMax;
+        if(won) {
+            this.coins+=this.round*5; this.sounds.Add(6);
+            this.Note("连战完成   ·   星砂 +"+text.FormatInt(this.round*5),156); this.Save();
+        } else { this.Note("连战结束   ·   已恢复挑战前的道具",125); }
+    }
+    def MarkHeight() {
+        this.ledge=0;
+        if(!this.room.tower) { return; }
+        for(var i=0;i<this.room.floor.Length;i+=1) {
+            var p=this.room.floor[i];
+            if(this.y==p.y && this.x>=p.x-6 && this.x<=p.end+6) { this.ledge=i; return; }
+        }
+    }
+    def TrackHeight(snap:bool) {
+        if(!this.room.tower) { this.lift=0; return; }
+        var target=math.Clamp(268-this.y,0,268-this.room.top);
+        if(snap) { this.lift=target; return; }
+        if(!this.grounded) {
+            if(target>this.lift) { target=math.Max(this.lift,target-44); }
+            else { target=math.Min(this.lift,target+18); }
+        }
+        this.lift+=(target-this.lift)*0.18;
+    }
+
+    var fade=0; var banner=145;
+    def Enter(id:string,at:number,h:number) {
+        this.room=this.atlas.Find(id);
+        if(!this.visited.Contains(id)) { this.visited.Add(id); }
+        this.airJump=true; this.slow=0; this.grace=5;
+        this.x=at; this.y=h; this.vy=0; this.grounded=true;
+        this.TrackHeight(true); this.MarkHeight();
+        this.z=0; this.respawnZ=0; this.respawn=at; this.respawnY=h; this.fall=0;
+        this.fade=16; this.banner=115; this.attack=0; this.recoil=0;
+        this.inv=46; this.effects.SetLength(0);
+        this.hold=0; this.wheel=false; this.moving=false; this.buffer=0; this.timeout=0;
+        if(this.room.tip!="") { this.Note(this.room.tip,210); }
+    }
+    def Door() {
+        for(var i=0;i<this.room.doors.Length;i+=1) {
+            var d=this.room.doors[i];
+            if(math.Abs(this.z)<34 && d.side=="up" && math.Abs(this.x-d.x)<26 && this.y==d.y && this.grounded) { return i; }
+        }
+        return -1;
+    }
+    def Travel(i:number) {
+        var d=this.room.doors[i];
+        if(d.lock!="" && !this.defeated.Contains(d.lock)) { this.Note("击败守卫后开启"); return; }
+        this.Enter(d.to,d.at,d.height);
+    }
+    def World(path="",level="assets/world.json") {
+        this.items=this.book.items; this.spells=this.book.spells;
+        this.slots=[0,-1,-1]; this.bag=[2,1,0,0,0,0];
+        this.learned=[0]; this.atlas=map.Atlas(level);
+        this.checkpoint=this.atlas.start; this.sx=this.atlas.x; this.sy=this.atlas.y;
+        this.Enter(this.checkpoint,this.sx,this.sy); this.fade=0;
+        this.savePath=path;
+        if(path!="" && stdio.IO.Exists(path)) {
+            try { this.Load(); } catch(err) { this.Note("存档读取失败",200); }
+        }
+    }
+    def Note(s:string,t=105) { this.notice=s; this.timeout=t; }
+    def Fx(x:number,y:number,k:number,life:number,vx=0,vy=0,z=999,vz=0) {
+        var f=Effect(x,y,k,life,vx,vy);
+        f.vz=vz; f.z=this.z; if(z!=999) { f.z=z; }
+        this.effects.Add(f);
+    }
+    def Save() {
+        if(this.savePath=="") { return; }
+        var taken: Array<string> = [];
+        for(var j=0;j<this.atlas.rooms.Length;j+=1) {
+            var list=this.atlas.rooms[j].drops;
+            for(var i=0;i<list.Length;i+=1) { if(list[i].hp<=0) { taken.Add(list[i].id); } }
+        }
+        var data=json.Stringify({version:4,coins:this.coins,shield:this.shield,wings:this.wings,
+            hpMax:this.hpMax,mpMax:this.mpMax,visited:this.visited,stops:this.stops,spots:this.spots,room:this.checkpoint,x:this.sx,y:this.sy,magic:this.learned,bag:this.bag,
+            pick:this.selected,slots:this.slots,taken:taken,finished:this.finished,defeated:this.defeated});
+        try {
+            this.saved=stdio.IO.WriteAllText(this.savePath,data);
+        } catch(err) { this.saved=false; }
+        if(!this.saved) { this.Note("存档写入失败",180); }
+    }
+    def Load() {
+        var d=json.Parse(stdio.IO.ReadAllText(this.savePath)) as object;
+        var seat=d.room as string;
+        var x=d.x as number; var y=d.y as number;
+        this.atlas.Find(seat).Surface(x,y);
+        var b: Array<number> = []; var s: Array<number> = [];
+        var learned: Array<number> = []; var killed: Array<string> = [];
+        var a=d.magic as Array;
+        for(var i=0;i<a.Length;i+=1) { learned.Add(a[i] as number); }
+        a=d.defeated as Array;
+        for(var i=0;i<a.Length;i+=1) { killed.Add(a[i] as string); }
+        var version=d.version as number;
+        var contents=d.bag as Array;
+        for(var i=0;i<6;i+=1) {
+            if(i<contents.Length) { b.Add(contents[i] as number); }
+            else { b.Add(0); }
+        }
+        for(var i=0;i<3;i+=1) { s.Add((d.slots as Array)[i] as number); }
+        var pick=d.pick as number; var done=d.finished as bool;
+        for(var i=0;i<learned.Length;i+=1) {
+            var id=learned[i];
+            if(id<0 || id>=this.spells.Length || learned.IndexOf(id)!=i) { throw Error("magic"); }
+        }
+        for(var i=0;i<s.Length;i+=1) {
+            if(s[i]!= -1 && (!learned.Contains(s[i]) || s.IndexOf(s[i])!=i)) { throw Error("slot"); }
+        }
+        if((version!=2 && version!=3 && version!=4) || pick< -1 || pick>=6 || !learned.Contains(0)) { throw Error("save"); }
+        if(version>=3) {
+            this.coins=d.coins as number; this.shield=d.shield as number;
+            this.wings=d.wings as bool; this.hpMax=d.hpMax as number; this.mpMax=d.mpMax as number;
+            // Version 3 stored the old cap including crystals already collected.
+            if(version==3) { this.mpMax*=2; }
+            a=d.visited as Array;
+            this.visited.SetLength(0);
+            for(var i=0;i<a.Length;i+=1) { this.visited.Add(a[i] as string); }
+            a=d.stops as Array;
+            for(var i=0;i<a.Length;i+=1) {
+                var id=a[i] as string; var ix=(d.spots as Array)[i] as number;
+                if(this.atlas.ids.Contains(id) && ix>=0 && ix<this.atlas.Find(id).seats.Length) {
+                    this.stops.Add(id); this.spots.Add(ix);
+                }
+            }
+        } else {
+            done=false;
+            var chairs=this.atlas.Find(seat).seats;
+            for(var i=0;i<chairs.Length;i+=1) {
+                if(chairs[i].x==x && chairs[i].y==y) { this.stops.Add(seat); this.spots.Add(i); }
+            }
+        }
+        for(var j=0;j<this.atlas.rooms.Length;j+=1) {
+            var list=this.atlas.rooms[j].drops;
+            for(var i=0;i<list.Length;i+=1) { if((d.taken as Array).Contains(list[i].id)) { list[i].hp=0; } }
+        }
+        this.slots=s; this.bag=b; this.selected=pick; this.learned=learned; this.defeated=killed;
+        this.checkpoint=seat; this.sx=x; this.sy=y; this.finished=done; this.saved=true;
+        this.Revive();
+    }
+    def Revive() {
+        this.Enter(this.checkpoint,this.sx,this.sy);
+        this.hp=this.hpMax; this.mp=this.mpMax; this.inv=90; this.mode=0; this.vy=0; this.grounded=true;
+        this.effects.SetLength(0); this.attack=0; this.recoil=0; this.hold=0; this.wheel=false;
+        this.hidden=false; this.petals=0; this.halo=0; this.fall=0; this.timeout=0;
+        for(var j=0;j<this.atlas.rooms.Length;j+=1) {
+            var list=this.atlas.rooms[j].mobs;
+            for(var i=0;i<list.Length;i+=1) {
+                var e=list[i]; e.x=e.home; e.z=e.startZ; e.clock=0; e.chill=0; e.hp=e.maxHp; e.flash=0;
+                if(this.defeated.Contains(e.id)) { e.hp=0; }
+            }
+        }
+    }
+    def Chair() {
+        for(var i=0;i<this.room.seats.Length;i+=1) {
+            if(math.Abs(this.z)<34 && math.Abs(this.room.seats[i].x-this.x)<38 && this.grounded && this.y==this.room.seats[i].y) { return i; }
+        }
+        return -1;
+    }
+    def Remember(ix:number) {
+        for(var i=0;i<this.stops.Length;i+=1) {
+            if(this.stops[i]==this.room.id && this.spots[i]==ix) { return; }
+        }
+        this.stops.Add(this.room.id); this.spots.Add(ix);
+    }
+    def Bench(k:KeyState) {
+        if(k.tap[5] || k.tap[6]) { this.mode=1; this.timeout=0; return; }
+        var count=this.stops.Length;
+        if(this.mode==6) { count=this.book.prices.Length; }
+        if(count==0) { this.mode=1; return; }
+        var step=0;
+        if(k.tap[2]) { step=-1; }
+        if(k.tap[3]) { step=1; }
+        if(k.tap[0]) { step=-5; }
+        if(k.tap[1]) { step=5; }
+        if(step!=0) { this.cursor=(this.cursor+step+count*5)%count; this.timeout=0; }
+        if(!k.tap[4] && !k.tap[10]) { return; }
+        var ix=this.cursor;
+        if(this.mode==6) {
+            var price=this.book.prices[ix];
+            if(this.coins<price) { this.Note("星砂不足",65); return; }
+            this.coins-=price; this.bag[ix]+=1; this.sounds.Add(3);
+            this.Note("已购入   ·   "+this.items[ix],69); this.Save(); return;
+        }
+        var id=this.stops[ix];
+        var b=this.atlas.Find(id).seats[this.spots[ix]];
+        this.Enter(id,b.x,b.y); this.sx=b.x; this.sy=b.y; this.checkpoint=id;
+        this.mode=1; this.timeout=0; this.sounds.Add(6); this.Save();
+    }
+    def Pickup(d:map.Actor) {
+        var msg=this.items[d.kind]+"   +"+text.FormatInt(d.hp);
+        if(d.kind<6) { this.bag[d.kind]+=d.hp; }
+        if(d.kind==6) { this.coins+=d.hp; }
+        if(d.kind==7) { this.hpMax+=d.hp; this.hp=this.hpMax; msg="心之果   ·   生命上限提升"; }
+        if(d.kind==8) { this.mpMax+=2*d.hp; this.mp=this.mpMax; msg="魔力结晶   ·   魔力上限 +"+text.FormatInt(2*d.hp); }
+        if(d.kind==9) { this.wings=true; this.airJump=true; msg="风之羽   ·   空中再次跳跃"; }
+        if(d.kind>=7) { this.Fx(this.x,this.y-28,5,30); this.sounds.Add(6); }
+        this.Note(msg,120);
+    }
+    def Spring() {
+        for(var i=0;i<this.room.devices.Length;i+=1) {
+            var d=this.room.devices[i];
+            if(d.kind==0 && math.Abs(d.x-this.x)<=31 && math.Abs(d.z-this.z)<=29 && this.y==d.y) { return true; }
+        }
+        return false;
+    }
+    def Devices() {
+        for(var i=0;i<this.room.devices.Length;i+=1) {
+            var d=this.room.devices[i];
+            if(d.clock>0) { d.clock-=1; }
+            if(math.Abs(d.x-this.x)>28 || math.Abs(d.z-this.z)>27) { continue; }
+            var h=d.y-this.y;
+            if(h<0 || h>65) { continue; }
+            if(d.kind==1 && (this.tick+d.phase)%150>=108 && h<56) { this.Hurt(d.x); }
+            if(d.kind==2 && d.clock<=0 && this.mp<this.mpMax && h<26) {
+                this.mp=this.mpMax; d.clock=420; this.sounds.Add(3); this.Fx(this.x,this.y-22,5,24);
+            }
+            if(d.kind==3) { this.x=math.Clamp(this.x+2.3*d.phase,10,this.room.width-10); }
+            if(d.kind==4 && h==0 && this.grounded) { this.slow=48; }
+        }
+    }
+    def Cycle(delta:number) {
+        for(var i=0;i<this.bag.Length;i+=1) {
+            this.selected=(this.selected+delta+this.bag.Length)%this.bag.Length;
+            if(this.bag[this.selected]>0) { return; }
+        }
+        this.selected=-1;
+    }
+    def Use() {
+        var s=this.selected;
+        if(s<0 || this.bag[s]<=0) { this.Note("长按道具键重新选择"); return; }
+        if(s==0) {
+            if(this.hp==this.hpMax) { this.Note("生命已满"); return; }
+            this.hp=math.Min(this.hpMax,this.hp+3); this.Fx(this.x,this.y-22,5,25,0,-0.8);
+        }
+        if(s==1) { this.Fx(this.x,this.y-28,1,42,this.dir*3.2,-3.7); }
+        if(s==2 || s==3) {
+            if(!this.grounded) { this.Note("请在落地后使用"); return; }
+            if(s==2) { this.Fx(this.x,this.y-5,2,1800); }
+            else { this.hidden=true; this.recoil=0; this.attack=0; }
+        }
+        if(s==4) {
+            if(this.mp==this.mpMax) { this.Note("魔力已满"); return; }
+            this.mp=this.mpMax; this.Fx(this.x,this.y-22,5,25,0,-0.8);
+        }
+        if(s==5) {
+            if(this.shield>0) { this.Note("护符仍在生效"); return; }
+            this.shield=2; this.Note("琥珀护符   ·   可抵挡两次伤害");
+        }
+        this.sounds.Add(3);
+        this.bag[s]-=1;
+        if(this.bag[s]==0) { this.selected=-1; }
+    }
+    def Hurt(fromX:number) {
+        if(this.inv>0 || this.hidden || this.mode!=0) { return; }
+        if(this.shield>0) {
+            this.shield-=1; this.inv=55; this.sounds.Add(3); this.Fx(this.x,this.y-32,7,19); return;
+        }
+        this.sounds.Add(4); this.hp-=1; this.inv=74; this.shake=8;
+        this.recoil=8;
+        if(fromX>=this.x) { this.recoil=-8; }
+        if(this.hp<=0) { this.mode=3; this.delay=45; }
+    }
+    def Strike(e:map.Actor,damage:number,normal:bool) {
+        if(e.hp<=0) { return; }
+        if(normal) { this.mp=math.Min(this.mpMax,this.mp+1); }
+        e.hp-=damage; e.flash=8; this.shake=4;
+        this.Fx(e.x,e.y-26,6,12,0,0,e.z); this.sounds.Add(2);
+        if(!e.boss) { e.x=math.Clamp(e.x+this.dir*9,e.left,e.right); }
+        if(e.hp<=0) {
+            this.Fx(e.x,e.y-24,7,22,0,0,e.z);
+            if(this.trial) { this.inv=90; return; }
+            this.defeated.Add(e.id);
+            this.coins+=2;
+            if(e.boss || e.reward>=0) {
+                this.coins+=13;
+                this.shake=17; this.mp=this.mpMax; this.inv=90; this.sounds.Add(6);
+                if(e.reward>=0 && !this.learned.Contains(e.reward)) {
+                    this.learned.Add(e.reward);
+                    var empty=this.slots.IndexOf(-1);
+                    if(empty>=0) { this.slots[empty]=e.reward; }
+                    var msg="获得魔法   ·   "+this.spells[e.reward];
+                    if(empty<0) { msg+="   ·   在长椅装配"; }
+                    this.Note(msg,210);
+                }
+                this.Save();
+            }
+        }
+    }
+    // Choose a target by ground distance, with a smaller altitude penalty.
+    def Target(x:number,y:number,z:number,range:number,skip:Array<string>,forward:bool) {
+        var best=-1;
+        for(var i=0;i<this.room.mobs.Length;i+=1) {
+            var e=this.room.mobs[i];
+            if(e.hp<=0 || skip.Contains(e.id) || (forward && (e.x-x)*this.dir< -25)) { continue; }
+            var dist=math.Abs(e.x-x)+math.Abs(e.z-z)*0.62+math.Abs(e.y-y)*0.6;
+            if(dist<range) { range=dist; best=i; }
+        }
+        return best;
+    }
+    def Lightning(x:number,y:number,z:number,count:number,power:number) {
+        var skip:Array<string> = [];
+        for(var i=0;i<count;i+=1) {
+            var ix=this.Target(x,y,z,270,skip,false);
+            if(ix<0) { return; }
+            var e=this.room.mobs[ix]; skip.Add(e.id);
+            this.Fx(e.x,e.y,13,16,0,0,e.z);
+            x=e.x; y=e.y; z=e.z;
+            this.Strike(e,power,false);
+        }
+    }
+    def Attack(a:number) {
+        if(a<0 || !this.learned.Contains(a) || this.attack>0) { return; }
+        if(this.mp<this.book.costs[a]) { this.Note("魔力不足   ·   普攻命中回魔",65); return; }
+        if((a==3 && this.petals>0) || (a==9 && this.halo>0)) { this.Note("魔法仍在生效",50); return; }
+        this.mp-=this.book.costs[a]; this.action=a+1; this.attack=22; this.serial+=1; this.sounds.Add(5);
+        if(a==0) { this.inv=math.Max(this.inv,20); this.attack=16; }
+        if(a==2) { this.Fx(this.x,this.y-29,3,64,this.dir*7); }
+        if(a==3) { this.petals=300; }
+        if(a==4) { this.Fx(this.x,this.y-25,11,72,this.dir*6.2); }
+        if(a==5) {
+            this.hp=math.Min(this.hpMax,this.hp+2); this.inv=math.Max(this.inv,82);
+            this.Fx(this.x,this.y-25,5,33,0,-0.7);
+        }
+        if(a==6) {
+            this.Fx(this.x,this.y-20,12,30);
+            for(var i=0;i<this.room.mobs.Length;i+=1) {
+                var e=this.room.mobs[i];
+                if(e.hp>0 && math.Abs(e.x-this.x)<154 && math.Abs(e.z-this.z)<108 && math.Abs(e.y-this.y)<100) {
+                    e.chill=165; if(e.boss) { e.chill=54; }
+                    this.Strike(e,8,false);
+                }
+            }
+        }
+        if(a==7) { this.Lightning(this.x,this.y,this.z,4,10); }
+        if(a==8) {
+            var skip:Array<string> = [];
+            var ix=this.Target(this.x,this.y,this.z,390,skip,true);
+            var x=this.x+this.dir*137; var y=this.y; var z=this.z;
+            if(ix>=0) { var foe=this.room.mobs[ix]; x=foe.x; y=foe.y; z=foe.z; }
+            for(var j=0;j<3;j+=1) { this.Fx(x+(j-1)*38,y-16,14,19+j*10,0,0,z); }
+        }
+        if(a==9) { this.halo=360; }
+    }
+    def Auras() {
+        if(this.petals>0) {
+            this.petals-=1;
+            if(this.petals%36==0 && !this.hidden) {
+                for(var j=0;j<this.room.mobs.Length;j+=1) {
+                    var e=this.room.mobs[j];
+                    if(math.Abs(e.x-this.x)<78 && math.Abs(e.z-this.z)<62 && math.Abs(e.y-this.y)<68) {
+                        this.Strike(e,2,false);
+                    }
+                }
+            }
+        }
+        if(this.halo>0) {
+            this.halo-=1;
+            if(this.halo%45==0 && !this.hidden) { this.Lightning(this.x,this.y,this.z,2,5); }
+        }
+    }
+    def DropThrough() {
+        for(var i=0;i<this.room.floor.Length;i+=1) {
+            var p=this.room.floor[i];
+            if(this.z>=p.farZ && this.z<=p.nearZ && p.y==this.y && this.x>=p.x-6 && this.x<=p.end+6) { return !p.stone; }
+        }
+        return false;
+    }
+    def Player(k:KeyState) {
+        if(this.inv>0) { this.inv-=1; }
+        if(this.attack>0) { this.attack-=1; }
+        if(this.hidden) {
+            if(k.tap[6]) {
+                this.hidden=false; this.inv=40;
+                this.hold=0; this.wheel=false; this.leavingBox=k.held[6];
+            }
+            return;
+        }
+        // The press that left the box owns the key until release. A new
+        // down edge also covers up + down between two simulation ticks.
+        if(!k.held[6] || k.tap[6]) { this.leavingBox=false; }
+        if(!this.leavingBox && (k.held[6] || k.tap[6])) {
+            this.hold+=1;
+            if(this.hold>=17) {
+                this.wheel=true;
+                if(this.selected<0) { this.Cycle(1); }
+                if(k.tap[0]) { this.Cycle(-1); }
+                if(k.tap[1]) { this.Cycle(1); }
+                return;
+            }
+        } else if(this.hold>0) {
+            if(!this.wheel) { this.Use(); }
+            this.hold=0; this.wheel=false;
+            if(this.hidden) { return; }
+        }
+        var portal=this.Door();
+        if(k.tap[10] && portal>=0) { this.Travel(portal); return; }
+        var seat=this.Chair();
+        if(k.tap[10] && seat>=0) {
+            this.mode=1; this.checkpoint=this.room.id; this.hp=this.hpMax; this.mp=this.mpMax; this.x=this.room.seats[seat].x;
+            this.z=0; this.sx=this.x; this.sy=this.y;
+            this.Remember(seat);
+            this.attack=0; this.recoil=0; this.sounds.Add(6); this.timeout=0; this.Save(); return;
+        }
+        var dx=0;
+        if(k.held[0]) { dx-=1; }
+        if(k.held[1]) { dx+=1; }
+        var dz=0;
+        if(k.held[2]) { dz-=1; }
+        if(k.held[3]) { dz+=1; }
+        this.moving=dx!=0 || dz!=0; this.away=dz<0 && dx==0;
+        if(dx!=0 && dz!=0) { dz*=0.7071; }
+        var speed=1;
+        if(this.slow>0) { this.slow-=1; speed=0.6; }
+        this.z=math.Clamp(this.z+dz*2.85*speed,-90,90);
+        if(dx!=0 && this.attack<=6) { this.dir=dx; }
+        if(k.tap[5]) { this.buffer=7; }
+        if(this.fall>0) { this.fall-=1; }
+        if(this.grounded) { this.grace=6; this.airJump=true; }
+        else if(this.grace>0) { this.grace-=1; }
+        if(this.buffer>0 && this.grace>0) {
+            this.buffer=0; this.grace=0; this.grounded=false;
+            if(k.held[3] && this.DropThrough()) { this.fall=10; this.vy=1; }
+            else {
+                this.vy=-9.25;
+                if(this.Spring()) { this.vy=-12.8; this.Fx(this.x,this.y,5,21); }
+                this.sounds.Add(0);
+            }
+        }
+        else if(this.wings && this.airJump && k.tap[5] && this.fall==0) {
+            this.buffer=0; this.airJump=false; this.vy=-8.35;
+            this.Fx(this.x,this.y,5,22); this.sounds.Add(0);
+        }
+        if(this.buffer>0) { this.buffer-=1; }
+        for(var i=0;i<3;i+=1) { if(k.tap[7+i]) { this.Attack(this.slots[i]); } }
+        if((k.tap[4] || k.held[4]) && this.attack<=0) {
+            this.attack=18; this.action=0; this.serial+=1; this.chain=1-this.chain; this.sounds.Add(1);
+        }
+        if(this.attack>0 && this.action==1) {
+            this.x+=this.dir*8.6; this.vy=0;
+            if(this.tick%2==0) { this.Fx(this.x,this.y,8,8,this.dir); }
+        } else { this.x+=dx*3.3*speed; }
+        if(this.recoil!=0) {
+            this.x+=this.recoil*0.65;
+            if(this.recoil>0) { this.recoil-=1; } else { this.recoil+=1; }
+        }
+        if(this.x<10 || this.x>this.room.width-10) {
+            var side="left"; if(this.x>=10) { side="right"; }
+            this.x=math.Clamp(this.x,10,this.room.width-10);
+            for(var i=0;i<this.room.doors.Length && !this.trial;i+=1) {
+                var door=this.room.doors[i];
+                if(door.side==side && math.Abs(this.y-door.y)<65) { this.Travel(i); if(this.fade>0) { return; } }
+            }
+        }
+        var old=this.y;
+        this.vy=math.Min(12,this.vy+0.43); this.y+=this.vy; this.grounded=false;
+        for(var i=0;i<this.room.floor.Length;i+=1) {
+            var p=this.room.floor[i];
+            if(this.z>=p.farZ && this.z<=p.nearZ && this.x>=p.x-6 && this.x<=p.end+6 && old<=p.y && this.y>=p.y && this.fall==0) {
+                this.y=p.y; this.vy=0; this.grounded=true;
+                if(this.room.tower) { this.ledge=i; }
+                if(this.x>p.x+26 && this.x<p.end-26) { this.respawn=this.x; this.respawnY=this.y; this.respawnZ=this.z; }
+            }
+        }
+        this.Devices();
+        if(this.room.tower && this.y>this.respawnY+356 && this.y<268 && !this.grounded) {
+            this.x=this.respawn; this.y=this.respawnY; this.z=this.respawnZ; this.vy=0;
+            this.TrackHeight(true); this.MarkHeight(); this.Fx(this.x,this.y-30,5,16);
+        }
+        if(this.y>410) {
+            this.inv=0; this.Hurt(this.x); this.recoil=0; this.x=this.respawn; this.y=this.respawnY; this.z=this.respawnZ; this.vy=0;
+        }
+        for(var i=0;i<this.room.drops.Length;i+=1) {
+            var d=this.room.drops[i];
+            if(d.hp>0 && math.Abs(d.z-this.z)<32 && math.Abs(d.x-this.x)<23 && math.Abs(d.y-this.y)<39) {
+                this.Pickup(d);
+                d.hp=0; this.sounds.Add(3);
+            }
+        }
+        if(this.room.goal>=0 && math.Abs(this.z)<38 && math.Abs(this.x-this.room.goal)<26 && math.Abs(this.y-this.room.goalY)<62 && !this.finished && (this.room.lock=="" || this.defeated.Contains(this.room.lock))) { this.finished=true; this.mode=4; this.Save(); }
+    }
+
+    def Fan(e:map.Actor,count:number,speed:number,kind=4) {
+        for(var j=0;j<count;j+=1) {
+            var dz=(j-(count-1)*0.5)*1.12;
+            this.Fx(e.x,e.y-25,kind,115,speed*e.dir,0,e.z,dz);
+        }
+    }
+    def Erupt(x:number,y:number,z:number,delay:number) {
+        this.Fx(math.Clamp(x,16,this.room.width-16),y,15,delay,0,0,math.Clamp(z,-90,90));
+    }
+    def Pattern(e:map.Actor) {
+        var t=e.clock; var type=e.kind;
+        var frenzy=e.hp*2<=e.maxHp;
+        var end=194;
+        if(type==2 || type==3) {
+            if(t<38) { e.x+=e.dir*0.8; }
+            if(t>=61 && t<=93) { e.x+=e.dir*6.8; }
+            if(t==110 || t==142 || (frenzy && t==126)) {
+                this.Fan(e,1,3.25);
+                if(type==3) { this.Fx(this.x,this.y+6,10,43); }
+            }
+            end=192;
+        }
+        // Slip behind the player, then fan foxfire from the new lane.
+        if(type==4) {
+            if(t==20 || t==99) {
+                this.Fx(e.x,e.y-33,7,23,0,0,e.z);
+                e.x=math.Clamp(this.x-e.dir*108,e.left,e.right);
+                e.z=math.Clamp(this.z+36*e.dir,-85,85);
+                this.Fx(e.x,e.y-33,7,23,0,0,e.z);
+            }
+            if(t==54 || t==135) { this.Fan(e,3,3.4); }
+            if(frenzy && (t==48 || t==127)) { this.Erupt(this.x,e.y,this.z,41); }
+            end=170;
+        }
+        // Shockwaves sweep every lane. Their low profile permits jumping over them.
+        if(type==5 || type==9) {
+            if(t<38) { e.x+=e.dir*1.28; }
+            if(t==60 || t==129) {
+                this.shake=9; this.sounds.Add(7);
+                for(var j=-1;j<=1;j+=2) { this.Fx(e.x,e.y,17,132,j*3.65,0,0); }
+            }
+            if(type==5 && t>=70 && t<96) { e.x+=e.dir*4.4; }
+            if(type==9 && (t==28 || t==108)) {
+                for(var j=-2;j<=2;j+=1) { this.Erupt(this.x+j*63,e.y,this.z,36+math.Abs(j)*7); }
+            }
+            if(frenzy && t==103) { this.Fan(e,3,2.7); }
+            end=192;
+        }
+        if(type==6) {
+            e.z=math.Sin(t*0.045)*78;
+            if(t==28 || t==62 || t==96 || t==130) {
+                this.Fan(e,3,2.9);
+                if(frenzy) { this.Fx(this.x,e.y,10,49); }
+            }
+            if(t>134 && t<155) { e.x+=e.dir*4; }
+            end=198;
+        }
+        if(type==7) {
+            if(t>=61 && t<=94) { e.x+=e.dir*7.4; }
+            if(t==30 || t==105 || (frenzy && t==132)) { this.Fan(e,5,3.3,18); }
+            if(t==120) {
+                for(var j=-1;j<=1;j+=1) { this.Erupt(this.x,e.y,j*65,46); }
+            }
+            end=212;
+        }
+        if(type==8) {
+            if(t%30==12 && t<=135) {
+                this.Fx(this.x,e.y,10,39);
+                if(frenzy) { this.Erupt(this.x+e.dir*54,e.y,this.z,36); }
+            }
+            if(t==40 || t==99) { this.Fan(e,3,3.6); }
+            end=190;
+        }
+        if(type==10) {
+            if(t<36) { e.x+=e.dir*1.25; }
+            if(t==22 || t==120 || (frenzy && t==158)) { this.Fan(e,5,3.7); }
+            if(t>=61 && t<=93) { e.x+=e.dir*8.7; }
+            if(t==104 || t==143 || t==182) {
+                this.Erupt(this.x,e.y,this.z,35);
+                if(frenzy) { this.Fx(this.x,e.y,10,46); }
+            }
+            if(t==189) { this.Fx(e.x,e.y,17,126,e.dir*4,0,0); }
+            end=248;
+        }
+        if(frenzy) { end-=22; }
+        if(t>=end) { e.clock=0; }
+    }
+    def Minion(e:map.Actor,dx:number) {
+        var t=e.clock;
+        if(e.kind==11) {
+            if(t<37) { e.x+=e.dir*0.68; }
+            if(t>=48 && t<65) { e.x+=e.dir*5.1; }
+            if(t>96) { e.clock=0; }
+        }
+        if(e.kind==12) {
+            if(math.Abs(dx)>65) { e.x+=e.dir*0.5; }
+            if(t==60) { this.Fan(e,3,2.3); }
+            if(t>146) { e.clock=0; }
+        }
+        if(e.kind==13) {
+            if(t==54) { this.Fan(e,1,3,18); }
+            if(t==92) { this.Erupt(this.x,this.y,this.z,48); }
+            if(t>160) { e.clock=0; }
+        }
+        if(e.kind==14) {
+            if(t==30 || t==50 || t==70) { this.Fan(e,1,3.45); }
+            if(t>135) { e.clock=0; }
+        }
+    }
+    def Enemies() {
+        for(var i=0;i<this.room.mobs.Length;i+=1) {
+            var e=this.room.mobs[i]; var dx=this.x-e.x;
+            if(e.hp<=0 || math.Abs(dx)>550 || math.Abs(this.y-e.y)>300) { continue; }
+            if(e.flash>0) { e.flash-=1; }
+            var boss=e.boss; var radius=18; var height=40;
+            if(boss) { radius=38; height=88; }
+            var near=math.Abs(dx)<185 && math.Abs(this.y-e.y)<75;
+            if(boss) { near=math.Abs(dx)<315; }
+            near=near && !this.hidden;
+            e.age+=1;
+            if(e.chill>0) { e.chill-=1; }
+            else if(!near) {
+                e.clock=0;
+                if(e.x<e.home-42) { e.dir=1; }
+                if(e.x>e.home+42) { e.dir=-1; }
+                e.x+=e.dir*0.54;
+            } else {
+                e.clock+=1;
+                var t=e.clock;
+                var speed=0.9;
+                if(e.kind==1) { speed=0.52; }
+                if(boss) { speed=1.48; }
+                if((!boss && (e.kind!=11 || t<32 || t>65)) || (boss && (t<38 || t>96))) {
+                    e.z=math.Clamp(e.z+math.Clamp(this.z-e.z,-speed,speed),e.farZ,e.nearZ);
+                }
+                if((!boss && (e.kind!=11 || t<38 || t>65)) || (boss && (t<60 || t>94))) {
+                    e.dir=1; if(dx<0) { e.dir=-1; }
+                }
+                if(e.kind==0) {
+                    if(math.Abs(dx)>10) { e.x+=e.dir*1.03; }
+                } else if(e.kind==1) {
+                    if(t==70) { this.Fx(e.x,e.y-24,4,94,e.dir*2.65,0,e.z); }
+                    if(t>=115) { e.clock=0; }
+                } else if(boss) { this.Pattern(e); }
+                else { this.Minion(e,dx); }
+            }
+            e.x=math.Clamp(e.x,e.left,e.right); dx=this.x-e.x;
+            if(this.attack>0 && e.hit!=this.serial && this.action<=2 && this.y>e.y-height && this.y<e.y+42) {
+                var reach=52; var damage=2; var active=this.attack>7 && this.attack<17;
+                if(this.action==1) { reach=35; damage=4; active=true; }
+                if(this.action==2) { reach=110; damage=7; active=this.attack>6; }
+                if(active && math.Abs(this.z-e.z)<radius+22 && -dx*this.dir>=-radius && -dx*this.dir<=reach+radius) {
+                    e.hit=this.serial; this.Strike(e,damage,this.action==0);
+                    if(this.action==0) { this.freeze=3; }
+                }
+            }
+            if(e.chill<=0 && e.hp>0 && math.Abs(this.z-e.z)<radius+6 && math.Abs(dx)<radius+9 && this.y>e.y-height+6 && this.y<e.y+43) { this.Hurt(e.x); }
+        }
+    }
+    def Projectiles() {
+        for(var i=this.effects.Length-1;i>=0;i-=1) {
+            var f=this.effects[i]; var a=f.kind;
+            f.ttl-=1;
+            if(a!=8) { f.x+=f.vx; f.y+=f.vy; f.z+=f.vz; }
+            if(a==11) {
+                if(f.ttl==36) { f.marks.SetLength(0); }
+                if(f.ttl<=36 && f.ttl>0) {
+                    f.vx=(this.x-f.x)/f.ttl; f.vz=(this.z-f.z)/f.ttl; f.vy=(this.y-24-f.y)/f.ttl;
+                }
+                for(var j=0;j<this.room.mobs.Length;j+=1) {
+                    var e=this.room.mobs[j];
+                    if(!f.marks.Contains(e.id) && math.Abs(f.x-e.x)<32 && math.Abs(f.z-e.z)<42 && math.Abs(f.y+24-e.y)<44) {
+                        f.marks.Add(e.id); this.Strike(e,5,false);
+                    }
+                }
+            }
+            if(a==14 && f.ttl==0) {
+                for(var j=0;j<this.room.mobs.Length;j+=1) {
+                    var e=this.room.mobs[j];
+                    if(math.Abs(f.x-e.x)<76 && math.Abs(f.z-e.z)<66 && math.Abs(f.y+16-e.y)<70) { this.Strike(e,8,false); }
+                }
+                this.Fx(f.x,f.y,9,18,0,0,f.z); this.sounds.Add(7); this.shake=9;
+            }
+            if(a==15 && f.ttl==0) { this.Fx(f.x,f.y,16,35,0,0,f.z); }
+            if(a==16 && math.Abs(this.x-f.x)<33 && math.Abs(this.z-f.z)<30 && math.Abs(this.y-f.y)<54) { this.Hurt(f.x); }
+            if(a==17 && math.Abs(this.x-f.x)<23 && math.Abs(this.y-f.y)<32) { this.Hurt(f.x); }
+            if(a==18 && math.Abs(this.x-f.x)<23 && math.Abs(this.z-f.z)<29 && math.Abs(this.y-24-f.y)<28 && !this.hidden) {
+                this.slow=68; this.Hurt(f.x); f.ttl=0;
+            }
+
+            if(a==1) {
+                f.vy+=0.29;
+                for(var j=0;j<this.room.floor.Length;j+=1) {
+                    var p=this.room.floor[j];
+                    if(f.z>=p.farZ && f.z<=p.nearZ && f.x>=p.x && f.x<=p.end && f.y+9>=p.y && f.y+9-f.vy<=p.y) {
+                        f.y=p.y-9; f.vy=0; f.vx*=0.85;
+                    }
+                }
+            }
+            if(a==2 || a==3) {
+                for(var j=0;j<this.room.mobs.Length;j+=1) {
+                    var e=this.room.mobs[j];
+                    if(e.hp>0 && math.Abs(e.z-f.z)<35 && math.Abs(e.x-f.x)<33 && math.Abs(e.y-20-f.y)<34) {
+                        if(a==3) { this.Strike(e,13,false); }
+                        f.ttl=0; break;
+                    }
+                }
+            }
+            if((a==1 || a==2) && f.ttl<=0) {
+                for(var j=0;j<this.room.mobs.Length;j+=1) {
+                    var e=this.room.mobs[j];
+                    if(math.Abs(e.z-f.z)<74 && math.Abs(e.x-f.x)<91 && math.Abs(e.y-19-f.y)<68) { this.Strike(e,9,false); }
+                }
+                this.Fx(f.x,f.y,9,19,0,0,f.z); this.shake=10; this.sounds.Add(7);
+            }
+            if(a==10 && f.ttl<=0) { this.Fx(f.x,f.y-256,4,48,0,6.5,f.z); }
+            if(a==4 && math.Abs(this.z-f.z)<25 && math.Abs(this.x-f.x)<19 && math.Abs(this.y-25-f.y)<26 && !this.hidden) {
+                this.Hurt(f.x); f.ttl=0;
+            }
+            if(f.ttl<=0) { this.effects.RemoveAt(i); }
+        }
+    }
+    def Step(k:KeyState) {
+        if(this.fade>0) { this.fade-=1; return; }
+        if(this.banner>0) { this.banner-=1; }
+        if(this.freeze>0) { this.freeze-=1; return; }
+        this.tick+=1;
+        if(this.shake>0) { this.shake-=1; }
+        if(this.timeout>0) { this.timeout-=1; }
+        if(this.trial) {
+            if(k.tap[10] || this.mode==3) { this.EndTrial(false); return; }
+            if(this.room.mobs[0].hp<=0) {
+                this.round+=1;
+                if(this.round>=this.arenas.Length) { this.EndTrial(true); }
+                else { this.hp=math.Min(this.hp+2,this.hpMax); this.mp=this.mpMax; this.BeginRound(); }
+                return;
+            }
+        }
+        if(this.mode==1) {
+            if(k.tap[7]) { this.StartTrial(); return; }
+            if(k.tap[4] || k.tap[6]) { this.mode=2; this.cursor=0; }
+            else if(k.tap[2]) { this.mode=5; this.cursor=this.stops.Length-1; }
+            else if(k.tap[3]) { this.mode=6; this.cursor=0; }
+            else if(k.tap[5] || k.tap[10]) { this.mode=0; this.inv=70; }
+            return;
+        }
+        if(this.mode==5 || this.mode==6) { this.Bench(k); return; }
+        if(this.mode==2) {
+            if(k.tap[5] || k.tap[6]) { this.mode=1; return; }
+            if(k.tap[0] || k.tap[2]) { this.cursor=(this.cursor+this.learned.Length-1)%this.learned.Length; }
+            if(k.tap[1] || k.tap[3]) { this.cursor=(this.cursor+1)%this.learned.Length; }
+            for(var i=0;i<3;i+=1) {
+                if(k.tap[7+i]) {
+                    var old=this.slots.IndexOf(this.learned[this.cursor]);
+                    if(old>=0) { this.slots[old]=this.slots[i]; }
+                    this.slots[i]=this.learned[this.cursor]; this.Save(); this.sounds.Add(3);
+                }
+            }
+            return;
+        }
+        if(this.mode==3) {
+            this.delay-=1;
+            if(this.delay<=0 && (k.tap[5] || k.tap[4])) { this.Revive(); }
+            return;
+        }
+        if(this.mode==4) {
+            if(k.tap[5] || k.tap[4]) { this.mode=0; }
+            return;
+        }
+        if(this.wheel && k.held[6]) {
+            if(k.tap[0]) { this.Cycle(-1); }
+            if(k.tap[1]) { this.Cycle(1); }
+            return;
+        }
+        this.Player(k);
+        this.TrackHeight(false);
+        if(this.fade==0 && !this.wheel && this.mode==0) { this.Auras(); this.Enemies(); this.Projectiles(); }
+    }
+}

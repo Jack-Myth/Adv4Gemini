@@ -1,0 +1,255 @@
+import w from "./game/World";
+import cfg from "./game/Settings";
+import menu from "./game/Title";
+import json;
+import math;
+import stdio;
+import text;
+
+var checks=0;
+def Check(ok:bool,label:string) {
+    if(!ok) { throw Error("FAILED: "+label); }
+    checks+=1;
+}
+def Run(g:w.World,k:w.KeyState,n:number) {
+    for(var i=0;i<n;i+=1) { g.Step(k); k.Clear(); }
+}
+def Tap(g:w.World,k:w.KeyState,id:number) {
+    k.tap[id]=true; Run(g,k,1);
+}
+def Inventory() {
+    var g=w.World(); var k=w.KeyState();
+    var boxes=w.World(); var input=cfg.Settings();
+    boxes.bag[3]=3; boxes.selected=3;
+    for(var i=0;i<2;i+=1) {
+        input.Input("L",true,k); Run(boxes,k,4);
+        input.Input("L",false,k); Run(boxes,k,2);
+        Check(boxes.hidden && boxes.bag[3]==2-i,"one box per fresh press");
+        input.Input("L",true,k); Run(boxes,k,5+i*24);
+        Check(!boxes.hidden && !boxes.wheel && boxes.hold==0,"unbox consumes hold");
+        input.Input("L",false,k); Run(boxes,k,3);
+        Check(!boxes.hidden && boxes.bag[3]==2-i,"unbox release never reuses item");
+    }
+    g.x=365; Run(g,k,2);
+    Check(g.bag[0]==3 && g.room.drops[0].hp==0,"pickup once");
+    g.hp=1; g.bag[0]=1; Tap(g,k,6); Run(g,k,1);
+    Check(g.hp==4 && g.selected== -1,"potion / deselect");
+    Tap(g,k,6); Run(g,k,1); Check(g.bag[1]==1,"no fallback");
+    k.held[6]=true; Run(g,k,18); Check(g.wheel && g.selected==1,"hold opens and reselects");
+    g.bag[3]=1; Tap(g,k,1); Check(g.selected==3,"skip empty slot");
+    k.Clear(true); Run(g,k,1); Check(!g.wheel && !g.hidden,"release only selects");
+    Tap(g,k,6); Run(g,k,1); Check(g.hidden,"hide");
+    var foe=g.room.mobs[0]; foe.x=g.x; g.inv=0;
+    k.held[1]=true; k.held[3]=true; k.held[4]=true; Run(g,k,50);
+    Check(g.x==365 && g.z==0 && g.hp==4 && foe.clock==0 && foe.hp==3,"no detection, collision, motion or attack");
+    k.Clear(true); Tap(g,k,6); Check(!g.hidden,"unbox");
+    g.selected=1; foe.x=460; Tap(g,k,6); Run(g,k,45); Check(foe.hp<=0,"bomb");
+    var mine=w.World(); mine.bag[2]=1; mine.selected=2; mine.x=520;
+    Tap(mine,k,6); Run(mine,k,2); Check(mine.room.mobs[0].hp<=0,"mine");
+}
+def TitleFlow() {
+    var level="assets/world.json"; var k=w.KeyState(); var o=cfg.Settings();
+    var t=menu.Title(w.World(),level);
+    t.Input("Down",true,o,k); t.Input("Enter",true,o,k);
+    Check(t.active && t.message!="","missing save stays on title");
+    t.Input("S",true,o,k); t.Input("Return",true,o,k);
+    Check(o.menu && t.active,"title settings");
+    t.Input("Escape",true,o,k); Check(!o.menu && t.active,"settings returns to title");
+    t.Pointer(143,258,true,o); Check(t.quit,"exit click");
+    var file=".work/title-test.json";
+    var g=w.World(); g.savePath=file; g.coins=123; g.Save();
+    var previous=stdio.IO.ReadAllText(file);
+    t=menu.Title(g,level);
+    Check(t.row==1,"default load");
+    t.Input("J",true,o,k);
+    Check(!t.active && t.game.coins==123 && !k.held[4],"load without attack");
+    t.game.coins=999;
+    t.Input("Escape",true,o,k); t.Input("Enter",true,o,k);
+    Check(!t.active && t.dialog==0 && t.game.coins==999,"cancel title return");
+    t.Input("Escape",true,o,k); t.Input("Right",true,o,k); t.Input("Enter",true,o,k);
+    Check(t.active && t.game.coins==123,"return restores checkpoint");
+    t.Pointer(143,156,true,o); Check(t.dialog==1 && !t.accept,"overwrite defaults to cancel");
+    t.Pointer(264,208,true,o);
+    Check(t.active && stdio.IO.ReadAllText(file)==previous,"cancel overwrite");
+    t.Input("Enter",true,o,k); t.Input("D",true,o,k); t.Input("Enter",true,o,k);
+    Check(!t.active && t.game.coins==0 && t.game.saved && t.game.room.id=="path","new game");
+    Check(stdio.IO.ReadAllText(file+".bak")==previous && w.World(file).coins==0,"back up before replacing");
+}
+def ChartFlow() {
+    var g=w.World(); var k=w.KeyState(); var o=cfg.Settings();
+    var t=menu.Title(g,"assets/world.json"); t.active=false;
+    var c=t.chart;
+    t.Input("D",true,o,k); t.Input("M",true,o,k);
+    Check(c.open && !k.held[1] && c.points.Length==1 && c.points[0].here && c.links.Length==0,"only spawn on map");
+    t.Input("K",true,o,k);
+    Check(c.zoom==0 && c.points.Length==1 && c.points[0].count==1 && c.links.Length==0,"hidden regions");
+    t.Input("Escape",true,o,k);
+    Check(!c.open && t.dialog==0 && !k.tap[5],"map closes without jumping or quitting");
+    g.Enter("windspire",42,268); g.Enter("bridge",35,268); g.Enter("street",35,268);
+    g.checkpoint="street"; g.sx=170; g.sy=268;
+    g.savePath=".work/chart-test.json"; g.Save();
+    g=w.World(g.savePath); t.game=g;
+    t.Pointer(510,22,true,o,k);
+    Check(c.open && c.points.Length==4 && c.links.Length==3 && c.points[c.focus].room.id=="street","loaded map");
+    Check(c.Index(g.atlas.Find("garden"))<0 && c.points[c.focus].exits==1,"no unexplored branch");
+    t.Input("Left",true,o,k); Check(c.points[c.focus].name=="双桥花园","select neighboring room");
+    t.Input("F",true,o,k); Check(c.focus==c.current,"recenter");
+    g.Enter("sun",35,268); g.Enter("canal",35,268);
+    c.Locate(g);
+    Check(c.points.Length==1 && c.points[0].neighbors=="晴风王都","known region crossing");
+    c.Zoom(g,-1);
+    Check(c.points.Length==2 && c.links.Length==1 && c.links[0].locked,"lock between known rooms");
+    c.Move(-1,0);
+    t.Pointer(c.points[c.focus].x,c.points[c.focus].y,true,o,k);
+    Check(c.zoom==1 && c.points.Length==5 && c.current== -1 && g.room.id=="canal","browse another region");
+    c.Zoom(g,1); c.Zoom(g,1);
+    Check(c.zoom==3 && c.maxX>0,"room zoom");
+    c.Pan(10000,-10000);
+    Check(c.scrollX==c.maxX && c.scrollY== -c.maxY,"constrained pan");
+    c.Locate(g); Check(c.zoom==1 && c.points[c.focus].here,"locate across regions");
+    t.Input("M",true,o,k);
+    for(var i=0;i<g.atlas.rooms.Length;i+=1) {
+        var r=g.atlas.rooms[i]; g.Enter(r.id,40,268);
+    }
+    c.Locate(g); c.Zoom(g,-1);
+    Check(c.points.Length==7 && c.explored==57 && c.links.Length==7,"all regions and final shortcut");
+    var file=".work/legacy-bindings.json";
+    stdio.IO.WriteAllText(file,json.Stringify({res:2,size:1,screen:false,sound:true,
+        keys:["A","D","W","S","J","K","M","U","I","O","F"]}));
+    o=cfg.Settings(file);
+    Check(o.keys[6]=="M" && o.keys[11]=="N" && o.size==1,"preserve legacy map key collision");
+    o.menu=true; o.row=15; o.Input("Enter",true,k); o.Input("P",true,k);
+    var prefs=cfg.Settings(file); Check(prefs.keys[11]=="P","map rebind persists");
+}
+def Motion() {
+    var g=w.World(); var k=w.KeyState();
+    k.held[2]=true; Run(g,k,36); Check(g.z== -90 && g.x==198,"walk away");
+    k.Clear(true); k.held[3]=true; Run(g,k,70); Check(g.z==90,"walk near");
+    k.Clear(true); g.inv=0; g.x=544;
+    g.Fx(g.x,g.y-22,4,30,0,0,-90); Run(g,k,1);
+    Check(g.hp==7,"depth evasion");
+    g.Fx(g.x,g.y-22,4,30,0,0,90); Run(g,k,1);
+    Check(g.hp==6,"depth contact");
+    g=w.World(); g.x=725; Tap(g,k,5); Run(g,k,38);
+    Check(g.grounded && g.y==200,"jump up");
+    k.held[3]=true; Tap(g,k,5); k.Clear(true); Run(g,k,25);
+    Check(g.grounded && g.y==268,"drop down");
+    g.x=785; k.held[1]=true; Tap(g,k,5); Run(g,k,43);
+    Check(g.x>914 && g.hp==7 && g.grounded,"jump over gap");
+    g=w.World(); g.x=787; Run(g,k,18); k.Clear(true); Run(g,k,44);
+    Check(g.x<810 && g.hp==6,"fall recovery");
+}
+def Doors() {
+    var g=w.World(); var k=w.KeyState();
+    for(var i=0;i<g.atlas.rooms.Length;i+=1) {
+        var room=g.atlas.rooms[i];
+        for(var j=0;j<room.doors.Length;j+=1) {
+            var d=room.doors[j];
+            g.Enter(room.id,d.x,d.y); g.fade=0;
+            if(d.lock!="") {
+                var stamp=g.defeated.IndexOf(d.lock);
+                if(stamp>=0) { g.defeated.RemoveAt(stamp); }
+                g.Travel(j); Check(g.room.id==room.id,"gate lock "+room.id); g.defeated.Add(d.lock);
+            }
+            if(d.side=="up") { Tap(g,k,10); } else { Run(g,k,1); }
+            Check(g.room.id==d.to && g.x==d.at && g.y==d.height,"travel "+room.id+" to "+d.to);
+        }
+    }
+    for(var i=0;i<g.atlas.rooms.Length;i+=1) {
+        var room=g.atlas.rooms[i];
+        for(var j=0;j<room.floor.Length;j+=1) {
+            var p=room.floor[j]; var next=room.width;
+            for(var h=0;h<room.floor.Length;h+=1) {
+                var q=room.floor[h]; if(q.stone && q.x>=p.end) { next=math.Min(next,q.x); }
+            }
+            if(!p.stone || p.end>=room.width || next==room.width || next-p.end>150) { continue; }
+            g.Enter(room.id,p.end-8,p.y); g.fade=0; g.z=90;
+            k.held[1]=true; Tap(g,k,5); Run(g,k,43); k.Clear(true);
+            Check(g.grounded && g.x>=next-6,"main road gap "+room.id);
+        }
+    }
+}
+def Fight() {
+    var g=w.World(); var k=w.KeyState();
+    g.x=494; g.mp=0; Tap(g,k,4); Run(g,k,10);
+    Check(g.mp==1 && g.room.mobs[0].hp==1,"one hit one MP");
+    Run(g,k,12); Tap(g,k,7); Run(g,k,18);
+    Check(g.mp==0 && g.x>600 && g.room.mobs[0].hp<=0,"dash");
+    g.Enter("sun",265,268); g.fade=0; g.mp=5;
+    var e=g.room.mobs[0]; e.hp=4; Tap(g,k,7); Run(g,k,20);
+    Check(e.hp<=0 && g.learned.Contains(1) && g.slots[1]==1,"first reward");
+    g.Enter("moon",260,268); g.fade=0; Tap(g,k,8); Run(g,k,3);
+    Check(g.mp==8 && g.room.mobs[0].hp==49,"claw");
+    Run(g,k,20); g.room.mobs[0].hp=6; Tap(g,k,8);
+    Check(g.learned.Contains(2) && g.slots[2]==2,"second reward");
+    g.Enter("dawn",155,268); g.fade=0; g.mp=2; Tap(g,k,9);
+    Check(g.mp==2 && g.attack==0,"insufficient MP");
+    g.mp=5; Tap(g,k,9); Run(g,k,18);
+    Check(g.mp==2 && g.room.mobs[0].hp<=0,"star");
+    g.defeated.Add("eclipse-0"); g.Enter("return",795,268); g.fade=0; Run(g,k,1); Check(g.mode==4 && g.finished,"goal");
+}
+def Checkpoint() {
+    var file=".work/seat-test.json"; var g=w.World(); var k=w.KeyState();
+    g.savePath=file; g.hp=2; g.mp=0; g.x=112;
+    Tap(g,k,10); Check(g.saved && g.mode==1 && g.hp==7 && g.mp==10,"seat");
+    Tap(g,k,4); Tap(g,k,8); Check(g.slots[1]==0 && g.slots[0]== -1,"swap with empty slot");
+    var copy=w.World(file); Check(copy.x==112 && copy.slots[1]==0,"load");
+    copy.hp=1; copy.inv=0; copy.Hurt(0); Run(copy,k,70); Tap(copy,k,5);
+    Check(copy.mode==0 && copy.hp==7 && copy.x==112,"respawn");
+    var o=cfg.Settings(); o.path=".work/options-test.json";
+    o.Input("Tab",true,k); o.Input("Right",true,k); o.Input("Down",true,k); o.Input("Left",true,k);
+    o.row=8; o.Input("Return",true,k); o.Input("K",true,k);
+    var prefs=cfg.Settings(o.path);
+    Check(prefs.res==3 && prefs.size==1,"independent sizes");
+    Check(prefs.keys[4]=="K" && prefs.keys[5]=="J","key swap");
+}
+// Run both side-room routes over the offset upper ledges, in both directions.
+def Branches() {
+    var g=w.World(); var k=w.KeyState();
+    var routes:Array<string> = ["garden","sky"];
+    for(var i=0;i<2;i+=1) {
+        var r=g.atlas.Find(routes[i]);
+        for(var j=0;j<r.mobs.Length;j+=1) { r.mobs[j].hp=0; }
+        for(var side=0;side<2;side+=1) {
+            var path:Array<number> = [0,1,2,4,3];
+            if(side==1) { path=[3,4,2,1,0]; }
+            for(var j=1;j<path.Length;j+=1) {
+                var a=r.floor[path[j-1]]; var b=r.floor[path[j]];
+                var x=a.end-6; if(side==1) { x=a.x+6; }
+                if(side==0 && path[j-1]==4) { x=a.x+10; }
+                g.Enter(r.id,x,a.y); g.fade=0;
+                k.held[1-side]=true; Tap(g,k,5);
+                for(var step=0;step<64 && !g.grounded;step+=1) {
+                    if((side==0 && g.x>=math.Max(b.x+36,a.end+16)) || (side==1 && g.x<=b.end-30)) { k.Clear(true); }
+                    Run(g,k,1);
+                }
+                k.Clear(true);
+                Check(g.grounded && g.y==b.y,r.id+" crossing "+text.FormatInt(path[j-1])+" to "+text.FormatInt(path[j]));
+            }
+        }
+    }
+}
+// Fight with ordinary controls at full enemy health and normal cooldowns.
+def Duel() {
+    var g=w.World(); var k=w.KeyState();
+    var stages:Array<string> = ["sun","moon"];
+    for(var i=0;i<2;i+=1) {
+        g.Enter(stages[i],35,268); g.hp=7;
+        var e=g.room.mobs[0];
+        for(var j=0;j<1800 && e.hp>0 && g.hp>0;j+=1) {
+            var dx=e.x-g.x; var dist=math.Abs(dx);
+            k.Clear(true);
+            if(dist>61 || dx*g.dir<0) { if(dx>0) { k.held[1]=true; } else { k.held[0]=true; } }
+            if(g.attack==0 && dist<85 && g.mp>=2 && i>0) { k.tap[8]=true; }
+            else if(g.attack==0 && dist<75 && g.mp>=1 && i==0) { k.tap[7]=true; }
+            else if(dist<=88) { k.held[4]=true; }
+            Run(g,k,1);
+        }
+        Check(e.hp<=0 && g.hp>0,"full duel "+stages[i]);
+    }
+}
+def main() {
+    stdio.IO.CreateDirectories(".work");
+    TitleFlow(); ChartFlow(); Inventory(); Motion(); Doors(); Branches(); Duel(); Fight(); Checkpoint();
+    stdio.Console.PrintLine(text.FormatInt(checks)+" checks passed");
+}

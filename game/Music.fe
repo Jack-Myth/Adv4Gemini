@@ -1,0 +1,51 @@
+import audio;
+import text;
+import stdio;
+import rk from "../src/RenderKit";
+import w from "./World";
+
+def Loop(sound:audio.Sound) { sound.Play(); }
+
+export class Music {
+    var tracks:Array<audio.Sound> = [];
+    var active=-1; var ready=false;
+    def Music(app:rk.Application) {
+        try {
+            var musicNames:Array<string> = ["breeze","duel","petals","marina","snowfall","brass","zenith"];
+            for(var i=0;i<8+musicNames.Length;i+=1) {
+                var name="fx"+text.FormatInt(i);
+                if(i>=8) { name=musicNames[i-8]; }
+                var sound=audio.Open(app.Assets.Resolve(name+".opus"));
+                if(i>=8) { sound.OnFinished=Loop; }
+                this.tracks.Add(sound);
+            }
+            this.ready=true;
+        } catch(err) { stdio.Console.PrintLine("audio: "+err.message); }
+    }
+    def Update(g:w.World,enabled:bool,title=false) {
+        try {
+            if(this.ready) {
+                var desired=8;
+                if(g.room.skyIndex>=2) { desired=8+g.room.skyIndex; }
+                for(var i=0;i<g.room.mobs.Length;i+=1) {
+                    var e=g.room.mobs[i];
+                    if(e.boss && e.hp>0) { desired=9; if(e.kind>=4) { desired=14; } }
+                }
+                if(title) { desired=8; }
+                if(!enabled) { desired=-1; }
+                if(desired!=this.active) {
+                    if(this.active>=0) { this.tracks[this.active].Stop(); }
+                    this.active=desired;
+                    if(desired>=0) { this.tracks[desired].Play(); }
+                }
+                if(enabled) {
+                    for(var i=0;i<g.sounds.Length;i+=1) {
+                        var fx=this.tracks[g.sounds[i]]; fx.Stop(); fx.Play();
+                    }
+                }
+            }
+        } catch(err) { stdio.Console.PrintLine("audio: "+err.message); this.ready=false; }
+        g.sounds.SetLength(0);
+    }
+    def Close() { for(var i=0;i<this.tracks.Length;i+=1) { this.tracks[i].Close(); } }
+}

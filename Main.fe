@@ -1,0 +1,211 @@
+import rk from "./src/RenderKit";
+import w from "./game/World";
+import v from "./game/View";
+import settings from "./game/Settings";
+import music from "./game/Music";
+import title from "./game/Title";
+import math;
+import render;
+import window;
+import time;
+import os;
+import stdio;
+
+def Capture(view:v.View,g:w.World,o:settings.Settings,output:string,menu:title.Title=null) {
+    var target=render.RenderTarget.Create(view.app.Device,1280,720);
+    view.Draw(g,o,target,menu);
+    target.ReadImage().SavePng(output);
+    target.Dispose();
+}
+
+def Preview(view:v.View,g:w.World,o:settings.Settings,dir:string) {
+    stdio.IO.CreateDirectories(dir);
+    var menu=title.Title(g,"assets/world.json");
+    menu.clock=2.6;
+    Capture(view,g,o,dir+"/title.png",menu);
+    menu.dialog=1;
+    Capture(view,g,o,dir+"/confirm.png",menu);
+    g.inv=0;
+    Capture(view,g,o,dir+"/path.png");
+    g.Enter("path",586,268); g.inv=0; g.fade=0; g.z=-64; g.away=true; g.moving=true; g.tick=137;
+    Capture(view,g,o,dir+"/depth.png"); g.away=false; g.moving=false;
+    // The lower flower bed and lamp post overlap the raised mine platform here.
+    g.Enter("path",647,268); g.fade=0; g.inv=0; g.tick=600;
+    Capture(view,g,o,dir+"/occlusion.png");
+    g.Enter("path",745,268); g.fade=0; g.inv=0;
+    Capture(view,g,o,dir+"/under.png");
+    g.z=51;
+    Capture(view,g,o,dir+"/front.png");
+    g.z=0; g.y=200;
+    Capture(view,g,o,dir+"/above.png");
+    g.Enter("bridge",450,268); g.fade=0; g.inv=0;
+    Capture(view,g,o,dir+"/heights.png");
+    g.Enter("bridge",255,202); g.fade=0; g.wheel=true; g.bag=[3,2,1,2,3,1];
+    Capture(view,g,o,dir+"/items.png"); g.wheel=false;
+    g.Enter("sun",200,268); g.fade=0; g.inv=0; g.z=-51; g.tick=518; g.room.mobs[0].clock=49;
+    Capture(view,g,o,dir+"/sun.png");
+    g.Enter("moon",235,268); g.fade=0; g.inv=0;
+    g.learned=[0,1]; g.slots=[0,1,-1]; g.Attack(1); g.tick=490;
+    Capture(view,g,o,dir+"/moon.png");
+    g.Enter("canal",100,268); g.fade=0; g.mode=2;
+    Capture(view,g,o,dir+"/pack.png");
+    g.mode=0; g.learned=[0,1,2,3,4,5,6,7,8,9]; g.slots=[3,6,8]; g.coins=54; g.hpMax=10; g.hp=9; g.mpMax=16; g.mp=12;
+    var stages:Array<string> = ["petal","fox","harbor","pirate","siren","fjord","hart","owl","dock","titan","eclipse","return"];
+    for(var i=0;i<stages.Length;i+=1) {
+        g.Enter(stages[i],197,268); g.tick=711; g.fade=0; g.inv=0;
+        if(g.room.width>1000) { g.x=328; g.z=51; }
+        if(g.room.id=="fox") { g.petals=120; g.shield=2; }
+        else { g.petals=0; g.shield=0; }
+        if(g.room.id=="titan") { g.room.mobs[0].clock=48; }
+        Capture(view,g,o,dir+"/"+stages[i]+".png");
+    }
+    var climbs:Array<string> = ["windspire","sakuraRise","spire","apex"];
+    for(var i=0;i<climbs.Length;i+=1) {
+        var r=g.atlas.Find(climbs[i]);
+        var p=r.floor[5];
+        g.Enter(r.id,(p.x+p.end)/2,p.y); g.tick=659; g.fade=0; g.inv=0;
+        Capture(view,g,o,dir+"/"+r.id+".png");
+    }
+    g.cursor=4; g.mode=2; Capture(view,g,o,dir+"/magic.png");
+    g.mode=6; g.timeout=0; Capture(view,g,o,dir+"/shop.png");
+    g.mode=0; o.menu=true;
+    Capture(view,g,o,dir+"/settings.png");
+    // Independent fixture: simulate just the places visited along a route.
+    var journey=w.World(); var guide=title.Title(journey,"assets/world.json");
+    guide.active=false; o.menu=false;
+    guide.chart.Locate(journey);
+    Capture(view,journey,o,dir+"/map-start.png",guide);
+    var route:Array<string> = ["windspire","bridge","garden","street","sun","canal","astral","ferry","steps","moon","dawn","petal","sakuraRise","torii","lantern","shrine","fox","plum","harbor","pearls","sails","mast","beacon","siren","fjord","mirror","archive","owl","aurora","pines","spire","drifts"];
+    for(var i=0;i<route.Length;i+=1) { journey.Enter(route[i],42,268); }
+    journey.defeated=["sun-0","moon-0","fox-0","siren-0","owl-0"];
+    journey.stops=["mirror","pines"];
+    guide.chart.Locate(journey);
+    Capture(view,journey,o,dir+"/map-rooms.png",guide);
+    guide.chart.Zoom(journey,1);
+    Capture(view,journey,o,dir+"/map-zoom.png",guide);
+    guide.chart.Zoom(journey,-1); guide.chart.Zoom(journey,-1);
+    Capture(view,journey,o,dir+"/map-world.png",guide);
+}
+
+def Play(app:rk.Application,view:v.View,menu:title.Title,o:settings.Settings,m:music.Music,smoke:bool) {
+    var keys=w.KeyState(); var elapsed=0; var frames=0; var focused=true;
+    var lastX=app.PointerX; var lastY=app.PointerY;
+    app.ExitOnEscape=false;
+    if(o.screen) { app.Window.SetFullscreen(true); }
+    while(app.Poll()) {
+        for(var i=0;i<app.Events.Length;i+=1) {
+            var event=app.Events[i];
+            if(event.Type==window.WindowEvent.Kind.FocusLost) {
+                focused=false; keys.Clear(true); menu.game.hold=0; menu.game.wheel=false; menu.chart.dragging=false;
+            }
+            if(event.Type==window.WindowEvent.Kind.FocusGained) { focused=true; }
+            var down=event.Type==window.WindowEvent.Kind.KeyDown;
+            if(event is window.KeyEvent) {
+                var e=event as window.KeyEvent;
+                if(!e.Repeat) { menu.Input(e.Key,down,o,keys); }
+            }
+            if(focused && menu.chart.open && event is window.MouseEvent) {
+                var mouse=event as window.MouseEvent;
+                var bounds=app.Window.GetMetrics();
+                var ratio=math.Max(0.01,math.Min(bounds.WindowWidth/640,bounds.WindowHeight/360));
+                if(event.Type==window.WindowEvent.Kind.MouseWheel) {
+                    if(mouse.DeltaY>0) {
+                        var at=menu.chart.Hit(320+(app.PointerX-bounds.WindowWidth/2)/ratio,
+                            180+(app.PointerY-bounds.WindowHeight/2)/ratio);
+                        if(at>=0 && menu.chart.zoom<3) { menu.chart.focus=at; }
+                        menu.chart.Zoom(menu.game,1);
+                    }
+                    if(mouse.DeltaY<0) { menu.chart.Zoom(menu.game,-1); }
+                }
+                if(event.Type==window.WindowEvent.Kind.MouseDown && mouse.Button==1) { menu.chart.dragging=true; }
+                if(event.Type==window.WindowEvent.Kind.MouseUp) { menu.chart.dragging=false; }
+                if(event.Type==window.WindowEvent.Kind.MouseMove && menu.chart.dragging) {
+                    menu.chart.Pan(mouse.DeltaX/ratio,mouse.DeltaY/ratio);
+                }
+            }
+        }
+        if(focused && (app.Clicked || lastX!=app.PointerX || lastY!=app.PointerY)) {
+            lastX=app.PointerX; lastY=app.PointerY;
+            var metrics=app.Window.GetMetrics();
+            var scale=math.Min(metrics.WindowWidth/640,metrics.WindowHeight/360);
+            if(scale>0) {
+                menu.Pointer(320+(lastX-metrics.WindowWidth/2)/scale,
+                    180+(lastY-metrics.WindowHeight/2)/scale,app.Clicked,o,keys);
+            }
+        }
+        if(menu.quit) { break; }
+        if(o.changed) {
+            app.Window.SetFullscreen(o.screen);
+            if(!o.screen) { app.Window.SetSize(o.sizes[o.size],o.sizes[o.size]*9/16); }
+            o.changed=false;
+        }
+        if(smoke && frames==1) { menu.Input("Enter",true,o,keys); }
+        if(smoke && frames==40) { menu.Input("M",true,o,keys); }
+        if(smoke && frames==43) { menu.Input("K",true,o,keys); }
+        if(smoke && frames==46) { menu.Input("Escape",true,o,keys); }
+        var g=menu.game;
+        if(focused && menu.active) { menu.clock+=app.DeltaTime; }
+        if(focused && menu.chart.open) { menu.chart.clock+=app.DeltaTime; }
+        if(menu.active || menu.dialog!=0 || menu.chart.open || o.menu || !focused) { elapsed=0; }
+        else if(smoke) {
+            focused=true; elapsed=1.0/60;
+            if(frames==1) { o.Input("D",true,keys); }
+            if(frames==8) { o.Input("K",true,keys); }
+            if(frames==20) { o.res=1; o.size=1; o.changed=true; }
+            if(frames==33) { o.res=2; o.size=2; o.changed=true; }
+            if(frames==50) { g.Enter("sun",200,268); }
+            if(frames==73) { o.Input("U",true,keys); }
+        } else { elapsed+=app.DeltaTime; }
+        if(smoke && frames==100) { break; }
+        while(elapsed>=1.0/60) {
+            var paused=g.freeze>0;
+            g.Step(keys); if(!paused) { keys.Clear(); } elapsed-=1.0/60;
+        }
+        m.Update(g,o.sound && focused,menu.active);
+        view.Draw(g,o,null,menu); frames+=1;
+        if(!focused || app.Window.GetMetrics().Minimized) { time.Sleep(0.05); }
+    }
+    if(smoke) {
+        if(frames!=100 || menu.active || !m.ready || m.active!=9 || menu.game.mp!=9) { throw Error("smoke failed"); }
+        stdio.Console.PrintLine("100 frames + audio OK");
+    }
+}
+
+def main() {
+    var args=os.Args();
+    var capture=args.Length>1 && args[0]=="capture";
+    var smoke=args.Length>0 && args[0]=="smoke";
+    var settingsPath=""; var savePath="";
+    if(!capture && !smoke) {
+        var dir=stdio.Paths.Join(os.GetEnv("LOCALAPPDATA"),"GeminiStarpath");
+        stdio.IO.CreateDirectories(dir);
+        settingsPath=stdio.Paths.Join(dir,"settings.json"); savePath=stdio.Paths.Join(dir,"save.json");
+    }
+    var o=settings.Settings(settingsPath);
+    var width=o.sizes[o.size];
+    var app=rk.Application(width,width*9/16,"Gemini   /   晴星之旅","d3d11",capture || smoke);
+    try {
+        var level=app.Assets.Resolve("world.json");
+        if(args.Length>=2 && args[0]=="--map") {
+            level=args[1]; savePath=level+".save.json";
+        }
+        var g:w.World;
+        try { g=w.World(savePath,level); }
+        catch(err) {
+            if(!capture && !smoke) { app.Window.ShowMessageBox("地图加载失败",err.message,"error"); }
+            throw err;
+        }
+        var view=v.View(app);
+        try {
+            if(capture) { Preview(view,g,o,args[1]); }
+            else {
+                var m=music.Music(app);
+                if(!m.ready) { o.error="音频设备不可用"; }
+                var menu=title.Title(g,level);
+                // External maps are direct launchers for level previews.
+                if(args.Length>=2 && args[0]=="--map") { menu.active=false; }
+                try { Play(app,view,menu,o,m,smoke); } finally { m.Close(); }
+            }
+        } finally { view.Close(); }
+    } finally { app.Close(); }
+}

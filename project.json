@@ -1,0 +1,9 @@
+{
+  "name": "Gemini",
+  "entry": "Main.fe",
+  "outputDir": "dist",
+  "gui": true,
+  "icon": "tools/Gemini.ico",
+  "assets": ["assets","src/shaders>rk/shaders"],
+  "compress": "fast"
+}

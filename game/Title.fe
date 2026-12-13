@@ -1,0 +1,128 @@
+import stdio;
+import math;
+import w from "./World";
+import cfg from "./Settings";
+import maps from "./Chart";
+
+// Keep menu actions separate from gameplay so held keys cannot carry over.
+export class Title {
+    var chart=maps.Chart();
+    var game:w.World;
+    var level=""; var path="";
+    var active=true; var quit=false; var row=0; var clock=0;
+    var dialog=0; // 1 replace save, 2 leave current session
+    var accept=false; var message=""; var unreadable=false;
+    var labels:Array<string> = [];
+    def Title(game:w.World,level:string) {
+        this.game=game; this.level=level; this.path=game.savePath;
+        this.unreadable=!game.saved && this.HasFile();
+        this.labels=["新游戏","读档","设置","退出"];
+        if(game.saved) { this.row=1; }
+    }
+    def HasFile() { return this.path!="" && stdio.IO.Exists(this.path); }
+    def Start() {
+        // Preserve the last run before writing the new starting checkpoint.
+        if(this.HasFile()) {
+            try {
+                var old=stdio.IO.ReadAllText(this.path);
+                if(!stdio.IO.WriteAllText(this.path+".bak",old)) {
+                    this.message="存档备份失败，未开始新游戏"; return;
+                }
+            } catch(err) { this.message="存档备份失败，未开始新游戏"; return; }
+        }
+        var fresh=w.World("",this.level);
+        fresh.savePath=this.path;
+        if(this.path!="") {
+            fresh.Save();
+            if(!fresh.saved) { this.message="无法写入新存档"; return; }
+        }
+        this.game=fresh; this.active=false;
+        fresh.sounds.Add(3);
+    }
+    def Choose(o:cfg.Settings) {
+        this.message="";
+        if(this.dialog!=0) {
+            var mode=this.dialog; this.dialog=0;
+            if(!this.accept) { return; }
+            if(mode==1) { this.Start(); }
+            else {
+                this.game=w.World(this.path,this.level);
+                this.unreadable=!this.game.saved && this.HasFile();
+                this.active=true; this.row=0;
+                if(this.game.saved) { this.row=1; }
+            }
+            return;
+        }
+        if(this.row==0) {
+            if(this.HasFile()) { this.dialog=1; this.accept=false; }
+            else { this.Start(); }
+        } else if(this.row==1) {
+            if(!this.HasFile()) { this.message="还没有存档"; return; }
+            var loaded=w.World(this.path,this.level);
+            if(!loaded.saved) { this.message="存档读取失败，请检查存档文件"; return; }
+            this.game=loaded; this.active=false; loaded.sounds.Add(3);
+        } else if(this.row==2) {
+            o.row=0; o.menu=true;
+        } else { this.quit=true; }
+    }
+    def Input(key:string,down:bool,o:cfg.Settings,k:w.KeyState) {
+        if(this.chart.open) {
+            if(down) { this.chart.Key(this.game,key,o.keys); }
+            return;
+        }
+        if(o.menu) {
+            if(key=="Escape") { o.Input("Tab",down,k); }
+            else { o.Input(key,down,k); }
+            return;
+        }
+        if(!this.active && this.dialog==0) {
+            if(key==o.keys[11] && down && this.game.mode<=1) {
+                this.OpenMap(k); return;
+            }
+            if(key=="Tab" && down) { this.game.hold=0; this.game.wheel=false; }
+            if(key=="Escape" && down) {
+                k.Clear(true); this.game.hold=0; this.game.wheel=false;
+                this.dialog=2; this.accept=false;
+            } else { o.Input(key,down,k); }
+            return;
+        }
+        if(!down) { return; }
+        var up=key=="W" || key=="Up"; var next=key=="S" || key=="Down";
+        var ok=key=="Enter" || key=="Return" || key=="Space" || key=="J";
+        if(this.dialog!=0) {
+            if(key=="Escape" || key=="K") { this.dialog=0; return; }
+            if(up || next || key=="Left" || key=="Right" || key=="A" || key=="D") { this.accept=!this.accept; }
+            if(ok) { this.Choose(o); }
+            return;
+        }
+        if(up || next) {
+            this.message="";
+            if(up) { this.row=(this.row+3)%4; } else { this.row=(this.row+1)%4; }
+        } else if(ok) { this.Choose(o); }
+        else if(key=="Tab") { this.row=2; this.Choose(o); }
+        else if(key=="Escape") { this.row=3; this.message=""; }
+    }
+    def OpenMap(k:w.KeyState) {
+        k.Clear(true); this.game.hold=0; this.game.wheel=false;
+        this.chart.Locate(this.game);
+    }
+    def Pointer(x:number,y:number,click:bool,o:cfg.Settings,k:w.KeyState=null) {
+        if(o.menu) { return; }
+        if(this.chart.open) {
+            if(click) { this.chart.Click(this.game,x,y); }
+            return;
+        }
+        if(!this.active && this.dialog==0 && click && k!=null && this.game.mode<=1 &&
+            x>=483 && x<=553 && y>=12 && y<=32) { this.OpenMap(k); return; }
+        if(this.dialog!=0) {
+            if(y<194 || y>222 || x<215 || x>425 || math.Abs(x-320)<6) { return; }
+            this.accept=x>320;
+        } else {
+            if(!this.active || x<53 || x>233 || y<139 || y>=275) { return; }
+            var ix=math.Floor((y-139)/34);
+            if(ix!=this.row) { this.message=""; }
+            this.row=ix;
+        }
+        if(click) { this.Choose(o); }
+    }
+}

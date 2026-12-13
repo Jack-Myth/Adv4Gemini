@@ -1,0 +1,553 @@
+import window;
+import render;
+import collections;
+import threads;
+import core from "./core.fe";
+import layout from "./layout.fe";
+
+export class AppConfig {
+    var FontPath: string = "";
+    var Theme: core.Theme = null;
+}
+
+export class UiWindow extend core.Widget {
+    var TitleValue: string = "FeatherWidgets";
+    var InitWidth: number = 880;
+    var InitHeight: number = 600;
+    var ResizableValue: bool = true;
+
+    var Content: core.Widget = null;
+    var OsWindow: window.Window = null;
+    var Target: render.RenderTarget = null;
+    var Context: core.UiContext = null;
+    var IsPrimary: bool = false;
+    var Minimized: bool = false;
+    var Closed: bool = false;
+
+    private var onClose: dynamic = null;
+    private var onDropFile: dynamic = null;
+    var DialogCallbacks: collections.Map<number, (Array<string>, string) -> void>;
+
+    def UiWindow(title: string = "FeatherWidgets", width: number = 880, height: number = 600, content: core.Widget = null) {
+        super();
+        this.TitleValue = title;
+        this.InitWidth = width;
+        this.InitHeight = height;
+        this.Content = content;
+        this.DialogCallbacks = collections.Map<number, (Array<string>, string) -> void>.Create();
+    }
+
+    def Resizable(v: bool): UiWindow {
+        this.ResizableValue = v;
+        return this;
+    }
+
+    def SetTitle(title: string): UiWindow {
+        this.TitleValue = title;
+        if (this.OsWindow != null && this.OsWindow.IsOpen()) {
+            this.OsWindow.SetTitle(title);
+        }
+        return this;
+    }
+
+    def SetSize(w: number, h: number): UiWindow {
+        if (w <= 0 || h <= 0) { throw Error("Window size must be positive"); }
+        this.InitWidth = w;
+        this.InitHeight = h;
+        if (this.IsOpen()) {
+            this.OsWindow.SetSize(w, h);
+            this.SyncMetrics(this.OsWindow.GetMetrics());
+        }
+        return this;
+    }
+
+    def ShowMessageBox(title: string, message: string, kind: string = "info"): void {
+        if (this.IsOpen()) { this.OsWindow.ShowMessageBox(title, message, kind); }
+    }
+
+    def SetContent(content: core.Widget): UiWindow {
+        this.Content = content;
+        if (this.Context != null) {
+            this.Context.SetHovered(null);
+            this.Context.SetFocus(null);
+            this.Context.SetCapture(null);
+            this.Context.RequestLayout();
+        }
+        return this;
+    }
+
+    def OnClose(cb: () -> void): UiWindow {
+        this.onClose = cb;
+        return this;
+    }
+
+    def OnDropFile(cb: (string, number, number) -> void): UiWindow {
+        this.onDropFile = cb;
+        return this;
+    }
+
+    def RequestLayout(): void {
+        if (this.Context != null) { this.Context.RequestLayout(); }
+    }
+
+    def RequestRedraw(): void {
+        if (this.Context != null) { this.Context.RequestRedraw(); }
+    }
+
+    def IsOpen(): bool {
+        return !this.Closed && this.OsWindow != null && this.OsWindow.IsOpen();
+    }
+
+    def Close(): void {
+        if (this.Closed) { return; }
+        this.Closed = true;
+        if (!(this.onClose is null)) {
+            var cb = this.onClose as () -> void;
+            cb();
+        }
+    }
+
+    def OpenFileDialog(filters: dynamic, defaultLocation: string, allowMany: bool,
+                       onResult: (Array<string>, string) -> void): void {
+        if (!this.IsOpen()) { return; }
+        var id = this.OsWindow.OpenFileDialog(filters, defaultLocation, allowMany);
+        this.DialogCallbacks.Set(id, onResult);
+    }
+
+    def SaveFileDialog(filters: dynamic, defaultLocation: string,
+                       onResult: (Array<string>, string) -> void): void {
+        if (!this.IsOpen()) { return; }
+        var id = this.OsWindow.SaveFileDialog(filters, defaultLocation);
+        this.DialogCallbacks.Set(id, onResult);
+    }
+
+    def OpenFolderDialog(defaultLocation: string, allowMany: bool,
+                         onResult: (Array<string>, string) -> void): void {
+        if (!this.IsOpen()) { return; }
+        var id = this.OsWindow.OpenFolderDialog(defaultLocation, allowMany);
+        this.DialogCallbacks.Set(id, onResult);
+    }
+
+    override def MeasureContent(ctx: core.UiContext, availW: number, availH: number): core.Size {
+        if (this.Content != null) {
+            return this.Content.Measure(ctx, availW, availH);
+        }
+        return core.Size(availW, availH);
+    }
+
+    override def ArrangeChildren(ctx: core.UiContext): void {
+        if (this.Content != null) {
+            this.Content.Arrange(ctx, this.Bounds.X, this.Bounds.Y, this.Bounds.Width, this.Bounds.Height);
+        }
+    }
+
+    override def Render(ctx: core.UiContext): void {
+        if (this.Content != null) {
+            this.Content.Render(ctx);
+        }
+    }
+
+    override def HitTest(px: number, py: number): core.Widget {
+        if (this.Content != null) {
+            return this.Content.HitTest(px, py);
+        }
+        return null;
+    }
+
+    def ToMouseInfo(ev: window.MouseEvent): core.MouseInfo {
+        var sx = this.Context.PixelsPerWindowX;
+        var sy = this.Context.PixelsPerWindowY;
+        var dx = ev.DeltaX;
+        var dy = ev.DeltaY;
+        if (ev.Type == window.WindowEvent.Kind.MouseMove) {
+            dx *= sx;
+            dy *= sy;
+        }
+        return core.MouseInfo(ev.X * sx, ev.Y * sy, dx, dy, ev.Button, ev.Clicks);
+    }
+
+    static def ToKeyInfo(ev: window.KeyEvent): core.KeyInfo {
+        return core.KeyInfo(ev.Key, ev.Repeat, ev.Ctrl, ev.Shift, ev.Alt, ev.Super);
+    }
+
+    def RouteWheelRecursive(node: core.Widget, ev: core.MouseInfo): bool {
+        if (node == null || !node.VisibleValue || !node.Bounds.Contains(ev.X, ev.Y)) {
+            return false;
+        }
+        if (node is layout.Container) {
+            var c = node as layout.Container;
+            var children = c.VisibleChildren();
+            var i = children.Length - 1;
+            while (i >= 0) {
+                if (this.RouteWheelRecursive(children[i], ev)) {
+                    return true;
+                }
+                i -= 1;
+            }
+        }
+        return node.OnMouseWheel(this.Context, ev);
+    }
+
+    def RouteEvent(ev: window.WindowEvent): void {
+        select (ev.Type) {
+            case window.WindowEvent.Kind.Quit:
+                this.Close();
+            case window.WindowEvent.Kind.Resize:
+                var re = ev as window.ResizeEvent;
+                this.SyncMetrics(re.Metrics);
+            case window.WindowEvent.Kind.MouseMove:
+                var me = this.ToMouseInfo(ev as window.MouseEvent);
+                this.Context.MouseX = me.X;
+                this.Context.MouseY = me.Y;
+                var hit = this.HitTest(me.X, me.Y);
+                this.Context.SetHovered(hit);
+                var target = this.Context.Captured;
+                if (target == null) { target = hit; }
+                if (target != null) { target.OnMouseMove(this.Context, me); }
+            case window.WindowEvent.Kind.MouseLeave:
+                this.Context.SetHovered(null);
+            case window.WindowEvent.Kind.MouseDown:
+                var md = this.ToMouseInfo(ev as window.MouseEvent);
+                this.Context.MouseX = md.X;
+                this.Context.MouseY = md.Y;
+                var hit = this.HitTest(md.X, md.Y);
+                this.Context.SetHovered(hit);
+                if (hit != null) {
+                    if (!hit.OnMouseDown(this.Context, md) && !hit.Focusable) {
+                        this.Context.SetFocus(null);
+                    }
+                } else {
+                    this.Context.SetFocus(null);
+                }
+            case window.WindowEvent.Kind.MouseUp:
+                var mu = this.ToMouseInfo(ev as window.MouseEvent);
+                this.Context.MouseX = mu.X;
+                this.Context.MouseY = mu.Y;
+                if (this.Context.Captured != null) {
+                    var target = this.Context.Captured;
+                    target.OnMouseUp(this.Context, mu);
+                } else {
+                    var hit = this.HitTest(mu.X, mu.Y);
+                    if (hit != null) {
+                        hit.OnMouseUp(this.Context, mu);
+                    }
+                }
+            case window.WindowEvent.Kind.MouseWheel:
+                var mw = this.ToMouseInfo(ev as window.MouseEvent);
+                this.RouteWheelRecursive(this.Content, mw);
+            case window.WindowEvent.Kind.KeyDown:
+                var ke = UiWindow.ToKeyInfo(ev as window.KeyEvent);
+                if (this.Context.Focused != null) {
+                    this.Context.Focused.OnKeyDown(this.Context, ke);
+                }
+            case window.WindowEvent.Kind.TextInput:
+                var ti = ev as window.TextInputEvent;
+                if (this.Context.Focused != null) {
+                    this.Context.Focused.OnTextInput(this.Context, ti.Text);
+                }
+            case window.WindowEvent.Kind.TextEditing:
+                var te = ev as window.TextEditingEvent;
+                if (this.Context.Focused != null) {
+                    this.Context.Focused.OnTextEditing(this.Context, core.TextEditInfo(te.Text, te.Start, te.Length));
+                }
+            case window.WindowEvent.Kind.FocusLost:
+                this.Context.SetCapture(null);
+                this.Context.RequestRedraw();
+            case window.WindowEvent.Kind.DropFile:
+                var df = ev as window.DropFileEvent;
+                if (!(this.onDropFile is null)) {
+                    var cb = this.onDropFile as (string, number, number) -> void;
+                    cb(df.Path, df.X * this.Context.PixelsPerWindowX, df.Y * this.Context.PixelsPerWindowY);
+                }
+            case window.WindowEvent.Kind.FileDialog:
+                var fd = ev as window.FileDialogEvent;
+                if (this.DialogCallbacks.Has(fd.RequestId)) {
+                    var cb = this.DialogCallbacks.Get(fd.RequestId);
+                    this.DialogCallbacks.Remove(fd.RequestId);
+                    cb(fd.GetPaths(), fd.Error);
+                }
+            case window.WindowEvent.Kind.Wake:
+                this.Context.RequestRedraw();
+            default:
+                // Ignore KeyUp, FocusGained
+        }
+    }
+
+    def SyncMetrics(metrics: window.WindowMetrics): void {
+        this.Minimized = metrics.Minimized;
+        if (this.Minimized || metrics.WindowWidth <= 0 || metrics.WindowHeight <= 0 ||
+            metrics.PixelWidth <= 0 || metrics.PixelHeight <= 0) { return; }
+        this.Context.DisplayScale = metrics.DisplayScale;
+        if (this.Context.DisplayScale <= 0) { this.Context.DisplayScale = 1; }
+        this.InitWidth = metrics.WindowWidth;
+        this.InitHeight = metrics.WindowHeight;
+        this.Context.PixelsPerWindowX = metrics.PixelWidth / metrics.WindowWidth;
+        this.Context.PixelsPerWindowY = metrics.PixelHeight / metrics.WindowHeight;
+        if (this.SurfaceWidth() != metrics.PixelWidth || this.SurfaceHeight() != metrics.PixelHeight) {
+            if (this.IsPrimary) {
+                this.Context.Device.Resize(metrics.PixelWidth, metrics.PixelHeight);
+            } else {
+                this.Target.Resize(metrics.PixelWidth, metrics.PixelHeight);
+            }
+        }
+        this.Context.RequestLayout();
+    }
+
+    def SurfaceWidth(): number {
+        if (this.IsPrimary) { return this.Context.Device.GetSize().Width; }
+        if (this.Target != null) { return this.Target.Width; }
+        return 0;
+    }
+
+    def SurfaceHeight(): number {
+        if (this.IsPrimary) { return this.Context.Device.GetSize().Height; }
+        if (this.Target != null) { return this.Target.Height; }
+        return 0;
+    }
+
+    def ReleaseNative(): void {
+        if (this.Target != null && !this.Target.IsDisposed()) {
+            this.Target.Dispose();
+            // Submit destruction and wait for the previous bgfx command buffer
+            // before SDL destroys the native window used by the swap chain.
+            for (var i = 0; i < 2; i += 1) {
+                this.Context.Device.BeginFrame();
+                this.Context.Device.EndFrame();
+            }
+        }
+        if (this.Context != null) {
+            this.Context.SetCapture(null);
+            this.Context.SetFocus(null);
+            this.Context.Hovered = null;
+            this.Context.Window = null;
+            this.Context.Canvas = null;
+            this.Context.Device = null;
+            this.Context.Font = null;
+            this.Context = null;
+            this.LayoutContext = null;
+        }
+        this.DialogCallbacks.Clear();
+        this.Target = null;
+        if (this.OsWindow != null && this.OsWindow.IsOpen()) {
+            this.OsWindow.Close();
+        }
+        this.OsWindow = null;
+    }
+}
+
+export class App {
+    var Device: render.Device = null;
+    var Canvas: render.Canvas2D = null;
+    var Font: render.Font = null;
+    var Theme: core.Theme = null;
+    var FontPath: string = "";
+    var Windows: dynamic = null;
+    var PrimaryWindow: UiWindow = null;
+
+    def App(config: AppConfig = null) {
+        var cfg = config;
+        if (cfg == null) { cfg = AppConfig(); }
+        this.FontPath = cfg.FontPath;
+        this.Theme = cfg.Theme;
+        if (this.Theme == null) { this.Theme = core.Theme.Dark(); }
+        var list: Array<UiWindow> = array();
+        this.Windows = list;
+    }
+
+    def WindowList(): Array<UiWindow> {
+        return this.Windows as Array<UiWindow>;
+    }
+
+    static def LoadDefaultFont(customPath: string): render.Font {
+        if (customPath.Length > 0) {
+            return render.Font.Load(customPath);
+        }
+        var candidates = [
+            "C:/Windows/Fonts/msyh.ttc",
+            "C:/Windows/Fonts/simhei.ttf",
+            "C:/Windows/Fonts/segoeui.ttf",
+            "C:/Windows/Fonts/arial.ttf"
+        ];
+        for (var i = 0; i < candidates.Length; i += 1) {
+            try {
+                return render.Font.Load(candidates[i]);
+            } catch (err) {
+                // try next system font
+            }
+        }
+        throw Error("Unable to load a system font; please set AppConfig.FontPath");
+    }
+
+    static def ShowMessageBox(title: string, message: string, kind: string = "info"): void {
+        window.ShowMessageBox(title, message, kind);
+    }
+
+    def AddWindow(win: UiWindow): UiWindow {
+        if (win.OsWindow != null) {
+            if (win.IsOpen() || win.IsPrimary) { throw Error("Window already registered"); }
+            this.CleanupClosedWindows();
+            if (win.OsWindow != null) { throw Error("Window belongs to another app"); }
+        }
+        win.Closed = false;
+        win.OsWindow = window.Create({
+            Title: win.TitleValue,
+            Width: win.InitWidth,
+            Height: win.InitHeight,
+            Resizable: win.ResizableValue,
+            HighDpi: true
+        });
+        win.IsPrimary = this.Device == null;
+        try {
+            if (win.IsPrimary) {
+                this.Device = render.Device.Create(win.OsWindow, { VSync: true });
+                this.Canvas = render.Canvas2D.Create(this.Device);
+                this.Font = App.LoadDefaultFont(this.FontPath);
+            } else {
+                win.Target = render.RenderTarget.CreateForWindow(this.Device, win.OsWindow);
+            }
+            win.Context = core.UiContext(win.OsWindow, this.Device, this.Canvas, this.Font, this.Theme);
+            win.SyncMetrics(win.OsWindow.GetMetrics());
+        } catch (err) {
+            if (win.IsPrimary) { this.ReleaseDevice(); }
+            win.ReleaseNative();
+            throw err;
+        }
+        if (win.IsPrimary) { this.PrimaryWindow = win; }
+        this.WindowList().Add(win);
+        this.RequestRedrawAll();
+        return win;
+    }
+
+    def SetTheme(theme: core.Theme): void {
+        this.Theme = theme;
+        var list = this.WindowList();
+        for (var i = 0; i < list.Length; i += 1) {
+            var w = list[i];
+            if (w.Context != null) {
+                w.Context.Theme = theme;
+                w.Context.RequestLayout();
+            }
+        }
+    }
+
+    def RequestRedrawAll(): void {
+        var list = this.WindowList();
+        for (var i = 0; i < list.Length; i += 1) {
+            list[i].RequestRedraw();
+        }
+    }
+
+    def RenderDirtyWindows(): void {
+        if (this.Device == null || !this.Device.IsOpen()) { return; }
+        var list = this.WindowList();
+        var anyDirty = false;
+        for (var i = 0; i < list.Length; i += 1) {
+            var w = list[i];
+            if (w.IsOpen() && !w.Minimized && (w.Context.NeedsLayout || w.Context.NeedsRedraw)) {
+                anyDirty = true;
+                break;
+            }
+        }
+        if (!anyDirty) { return; }
+
+        this.Device.BeginFrame();
+        for (var i = 0; i < list.Length; i += 1) {
+            var w = list[i];
+            if (!w.IsOpen() || w.Minimized || !(w.Context.NeedsLayout || w.Context.NeedsRedraw)) { continue; }
+            var sw = w.SurfaceWidth();
+            var sh = w.SurfaceHeight();
+            if (sw <= 0 || sh <= 0) { continue; }
+
+            w.Context.NeedsRedraw = false;
+            w.Context.AnimationFrameRequested = false;
+            if (w.Context.NeedsLayout) {
+                w.Context.NeedsLayout = false;
+                w.Measure(w.Context, sw, sh);
+                w.Arrange(w.Context, 0, 0, sw, sh);
+            }
+
+            var bg = w.Context.Theme.Background;
+            this.Device.BeginPass(w.Target, { Color: [bg.R, bg.G, bg.B, bg.A] });
+            this.Device.SetViewport(0, 0, sw, sh);
+            w.Render(w.Context);
+            this.Canvas.ClearClip();
+            this.Device.EndPass();
+        }
+        this.Device.EndFrame();
+    }
+
+    def CleanupClosedWindows(): bool {
+        var list = this.WindowList();
+        var i = list.Length - 1;
+        while (i >= 0) {
+            var w = list[i];
+            if (w.Closed || !w.IsOpen()) {
+                if (w.IsPrimary) {
+                    return false;
+                }
+                w.ReleaseNative();
+                list.RemoveAt(i);
+            }
+            i -= 1;
+        }
+        return list.Length > 0;
+    }
+
+    def Run(): void {
+        if (this.WindowList().Length == 0) { return; }
+        this.RenderDirtyWindows();
+
+        while (this.CleanupClosedWindows()) {
+            var list = this.WindowList();
+            var timeout = -1;
+            for (var i = 0; i < list.Length; i += 1) {
+                var w = list[i];
+                if (!w.IsOpen() || w.Minimized) { continue; }
+                if (w.Context.NeedsLayout || w.Context.NeedsRedraw) { timeout = 0; }
+                if (w.Context.AnimationFrameRequested) {
+                    w.RequestRedraw();
+                    if (timeout < 0) { timeout = 16; }
+                }
+            }
+            window.WaitEvents(timeout);
+            for (var i = 0; i < list.Length; i += 1) {
+                var w = list[i];
+                for (var count = 0; count < 64 && w.IsOpen(); count += 1) {
+                    var ev = w.OsWindow.PollEvent();
+                    if (ev == null) { break; }
+                    w.RouteEvent(ev);
+                }
+            }
+            threads.Pump(16);
+            if (!this.CleanupClosedWindows()) { break; }
+            this.RenderDirtyWindows();
+        }
+
+        // Release secondary windows first, then Canvas/Device, then primary OS window
+        var list = this.WindowList();
+        for (var i = 0; i < list.Length; i += 1) {
+            var w = list[i];
+            if (!w.IsPrimary) {
+                w.ReleaseNative();
+            }
+        }
+        list.Clear();
+        this.ReleaseDevice();
+        if (this.PrimaryWindow != null) {
+            this.PrimaryWindow.ReleaseNative();
+            this.PrimaryWindow = null;
+        }
+    }
+
+    private def ReleaseDevice(): void {
+        if (this.Canvas != null && !this.Canvas.IsDisposed()) {
+            this.Canvas.Dispose();
+        }
+        if (this.Device != null && this.Device.IsOpen()) {
+            this.Device.Close();
+        }
+        this.Font = null;
+        this.Canvas = null;
+        this.Device = null;
+    }
+}

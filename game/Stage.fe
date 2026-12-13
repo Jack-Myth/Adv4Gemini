@@ -1,0 +1,122 @@
+import rk from "../src/RenderKit";
+import map from "./Map";
+import art from "./WorldArt";
+import math;
+import render;
+
+export class Stage {
+    var scene:rk.Scene;
+    var world:art.WorldArt;
+    var camera:rk.PerspectiveCamera;
+    var app:rk.Application;
+    var backdrop:rk.Mesh;
+    var layers:Array<rk.ShaderMaterial> = [];
+    var sun:render.Texture;
+    var scenery:Array<render.Texture> = [];
+    var id="";
+    var road:rk.Mesh;
+    var pitch=0; var sn=0; var cs=0; var distance=840; var center=184;
+    // Camera-space depth and projected feet match the RenderKit perspective matrix.
+    var lift=0;
+    def Scale(y:number,z:number) { return this.distance/(this.distance+(y+this.lift-this.center)*this.sn-z*this.cs); }
+    def Height(y:number,z:number) { return 180+((y+this.lift-this.center)*this.cs+z*this.sn)*this.Scale(y,z); }
+    def Stage(app:rk.Application,atlas:render.Texture,halo:render.Texture) {
+        this.app=app;
+        this.pitch=math.Radians(28); this.sn=math.Sin(this.pitch); this.cs=math.Cos(this.pitch);
+        this.camera=rk.PerspectiveCamera(360*math.Atan2(180,this.distance)/math.Pi,1,4000);
+        this.sun=app.Assets.LoadTexture("sun.png");
+        this.scenery.Add(this.sun);
+        var skies:Array<string> = ["moon","sakura","tide","frost","forge"];
+        for(var i=0;i<skies.Length;i+=1) { this.scenery.Add(app.Assets.LoadTexture(skies[i]+".png")); }
+        var files:Array<string> = ["sun","road","wall","hedge","tree","grass"];
+        for(var i=0;i<files.Length;i+=1) {
+            var mat=app.Assets.LoadFragment("Stage.hlsl");
+            if(i==0) { mat.Map=this.sun; }
+            else {
+                mat.Map=render.Texture.CreateFromImage(app.Device,render.Image.Load(app.Assets.Resolve(files[i]+".png")),{MagFilter:"point"});
+            }
+            this.layers.Add(mat);
+        }
+        var lamp=app.Assets.LoadFragment("Stage.hlsl");
+        lamp.Map=atlas;
+        this.layers.Add(lamp);
+        var glow=app.Assets.LoadFragment("Stage.hlsl");
+        glow.Map=halo; glow.AlphaMode="BLEND";
+        this.layers.Add(glow);
+        this.road=rk.Mesh(rk.PlaneGeometry(1,1),this.layers[1]);
+        this.world=art.WorldArt(app,this.road,atlas,halo,this.pitch,this.center,this.distance);
+    }
+    def Plane(k:number,x:number,y:number,z:number,w:number,h:number) {
+        var m=rk.Mesh(this.road.Geometry,this.layers[k]);
+        m.Scale=math.Vec3.Create(w,h,1);
+        m.Position=math.Vec3.Create(x,this.center-y,z);
+        this.scene.Add(m);
+        return m;
+    }
+    // Move up along camera Y from the world-space anchor. An entire
+    // cutout has the depth of its foot, including the transparent halo.
+    def Billboard(k:number,x:number,y:number,z:number,w:number,h:number,lift:number) {
+        var m=this.Plane(k,x,y-lift*this.cs,z-lift*this.sn,w,h);
+        m.Rotation=math.Vec3.Create(-this.pitch,0,0);
+    }
+    def Decorate(r:map.Room,p:map.Ledge) {
+        // Split the border evenly so the last tuft isn't squeezed into a sliver.
+        var count=math.Ceil((p.end-p.x)/188);
+        var span=(p.end-p.x)/count;
+        for(var i=0;i<count;i+=1) {
+            this.Billboard(5,p.x+(i+0.5)*span,p.y,p.farZ,span,96,34);
+        }
+        if(!p.stone) { return; }
+        var scale=1.31;
+        for(var i=0;i<r.lamps.Length;i+=1) {
+            var x=r.lamps[i];
+            if(x<p.x || x>p.end) { continue; }
+            // Frame 59 is anchored at (48,90); the bulb is at (73,30).
+            this.Billboard(6,x,p.y,p.farZ+1,96*scale,96*scale,42*scale);
+            this.Billboard(7,x+25*scale,p.y,p.farZ+2,76,76,60*scale);
+        }
+    }
+    def Build(r:map.Room) {
+        this.scene=rk.Scene(); this.id=r.id;
+        this.layers[0].Map=this.scenery[r.skyIndex];
+        this.backdrop=this.Plane(0,0,180,-960,1926,1084);
+        this.backdrop.Rotation=math.Vec3.Create(-this.pitch,0,0);
+        for(var i=0;i<r.trees.Length;i+=1) {
+            this.Plane(4,r.trees[i],149,-175,247,352);
+        }
+        for(var i=0;i<r.floor.Length;i+=1) {
+            var p=r.floor[i]; var x=(p.x+p.end)/2; var w=p.end-p.x;
+            this.Decorate(r,p);
+            if(p.x==0) { x-=48; w+=96; }
+            if(p.end==r.width) { x+=48; w+=96; }
+            if(p.stone) { this.Plane(3,x,p.y+36,-170,w,192); }
+            var middle=(p.nearZ+p.farZ)/2;
+            var h=13; if(p.stone) { h=112; }
+            var m=this.Plane(1,x,p.y,middle,w,p.nearZ-p.farZ);
+            m.Rotation=math.Vec3.Create(-math.Pi/2,0,0);
+            this.Plane(2,x,p.y+h/2,p.nearZ,w,h);
+            for(var side=-1;side<=1;side+=2) {
+                var flank=this.Plane(2,x+side*w/2,p.y+h/2,middle,p.nearZ-p.farZ,h);
+                flank.Rotation=math.Vec3.Create(0,side*math.Pi/2,0);
+            }
+        }
+    }
+    def Begin(r:map.Room,cam:number,t:number,lift:number) {
+        if(this.id!=r.id) { this.Build(r); }
+        this.lift=lift; this.world.cameraLift=lift;
+        this.camera.Position=math.Vec3.Create(cam+320,lift+this.distance*this.sn,this.distance*this.cs);
+        this.camera.Target=math.Vec3.Create(cam+320,lift,0);
+        this.backdrop.Position=math.Vec3.Create(cam+320,lift-2*this.distance*this.sn,-2*this.distance*this.cs);
+        for(var i=0;i<this.layers.Length;i+=1) {
+            this.layers[i].SetVec4("u_stage",i,r.skyIndex,t,r.pan+cam*0.00039);
+            var climb=1;
+            if(r.tower) { climb=math.Min(1,lift/950); }
+            this.layers[i].SetVec4("u_climb",climb);
+        }
+        this.world.Begin(this.scene,r,cam);
+    }
+    def Draw(target:render.RenderTarget) {
+        this.world.active=false;
+        this.app.Graphics.Render(this.scene,this.camera,target);
+    }
+}
