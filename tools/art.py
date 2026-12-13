@@ -467,6 +467,103 @@ for j in range(3):
   poly(gold,x-2,86,x+3,86-h//2,x+6,86);star(x,76-h,3,gold)
  finish(169+j,False,False)
 
+# Branch guardians. Four independently posed cels per actor.
+jade="47ceb2"; teal="16628a"; dusk="423068"; violet="9451cd"
+for f,q in enumerate([0,-2,-4,-2]):
+ begin(0,q)
+ # Bell heron: layered tail, plume, folded flight feathers and anklets.
+ for x in [37,54]:
+  line(gold,x,64,x+3,80-q,x-6,86-q,x+2,86-q,w=3)
+  box(ember,x-2,76-q,9,3)
+ for j in range(3):
+  u=89-j*6;v=62+j*10+q
+  poly(teal,41,52,70,57,u,v,65,v-1,43,71)
+  line(jade,60,61,u-2,v-1,w=2)
+ oval(teal,26,40,42,32);oval(ice,25,37,30,31)
+ poly(white,28,23,42,20,44,44,54,56,38,53,30,61,25,44)
+ poly(jade,23,25,37,14,65,8-q,49,20,77,14-q,51,31)
+ oval(white,18,20,28,19);poly(gold,24,28,3,38,24,35)
+ line(wine,5,38,20,33);poly(teal,21,24,31,27,44,22,39,30,25,32)
+ box(ink,25,27,6,5);box(gold,26,28,3,3)
+ line(coral,28,40,43,39,69,32+q,87,34+q,w=4);jewel(32,43,5,gold)
+ for j in range(4):
+  x=84-j*5; y=23+j*12+q*2
+  poly(teal,43,44,60,38,x,y,x-8,y+12,57,62,39,56)
+  poly([white,ice,jade,sea][j],42,46,58,41,x-1,y+1,x-11,y+10,57,57,43,54)
+  line(gold,58,51,x-6,y+6)
+ oval(gold,38,44,16,16);oval(teal,40,46,12,12);star(46,52,5)
+ finish(172+f)
+ begin(0,q)
+ # Octopus monarch, curling arms and a pearl crown.
+ for side in (-1,1):
+  for j in range(3):
+   a=48+side*(35-j*10);b=49+j*16+side*q
+   pts0=(48,54,48+side*(24-j*5),58+j*9,a,b+6,a+side*5,b-3,a,b-9)
+   for w,col in [(14,ink),(11,plum),(7,violet),(3,pink)]:line(col,*pts0,w=w)
+   oval(white,a-2,b-10,5,5)
+ oval(plum,22,21,52,45);oval(violet,24,20,48,39);oval(pink,29,20,36,21)
+ poly(dusk,23,37,47,45,73,37,65,55,49,61,30,54)
+ for s in (-1,1):
+  x=48+13*s;oval(gold,x-6,43,12,9);box(wine,x-1,44,3,7);box(white,x-4,44,4,3)
+  line(ice,48+s*3,60,48+s*13,66,48+s*25,58,w=3)
+ poly(gold,27,30,20,10,38,19,48,4,58,19,76,10,69,30,48,36)
+ poly(wine,30,28,26,17,40,24,48,10,56,24,70,17,65,28,48,32)
+ jewel(48,24,10,sky);jewel(48,56,5,coral)
+ finish(176+f)
+ begin(0,q)
+ # Twin masks orbit a turning astrolabe.
+ arc(48,48,35,20+f*15,335+f*15,gold,2)
+ arc(48,48,31,160-f*12,380-f*12,pink,2)
+ for s in (-1,1):
+  x=48+30*s;y=42+s*(q*3+6);tone=sky if s<0 else coral
+  poly(dusk,x-12,y-16,x,y-10,x+12,y-16,x+11,y+10,x,y+30,x-9,y+13)
+  poly(tone,x-11,y-13,x,y-6,x+11,y-13,x+8,y+7,x,y+14,x-8,y+7)
+  oval(ink,x-9,y-4,19,10);box(white,x-5,y,3,4);box(white,x+3,y,3,4)
+  jewel(x,y+18,4,gold)
+ poly(gold,28,15,68,15,62,33,51,47,63,64,68,81,28,81,34,64,45,47,34,33)
+ poly(dusk,32,18,64,18,60,31,48,46,36,31)
+ poly(dusk,48,49,60,64,64,78,32,78,36,64)
+ poly(sky,37+f,29+f,59-f,29+f,48,43)
+ poly(gold,34,76,48,64-f,62,76)
+ for j in range(3):box(white,47,50+(j*5+f)%15,2,2)
+ for y in (13,78):
+  box(wine,26,y,44,6);box(gold,25,y,46,3);jewel(48,y,7,pink)
+ jewel(48,47,6,gold);finish(180+f)
+ begin(0,q)
+ for s in (-1,1):
+  x=48+s*(21+q*2)
+  poly(violet,48,72,x,54,x,70,x-3*s,75,x,84,48,79)
+  poly(pink,48,72,x-s,58,x-3*s,70,48,77)
+  star(x-5*s,68,4,gold);line(white,48,69,48+s*5,60)
+ oval(dusk,42,65,13,18);box(gold,44,69,3,4);box(gold,50,69,3,4);jewel(48,79,4,sky)
+ finish(184+f)
+# Cloisonne medallions in the order used by Catalog.sigils.
+for i,tone in enumerate([jade,sky,coral,ice,light,ember,pink]):
+ begin();oval(gold,36,64,25,25);oval(dusk,38,66,21,21);arc(48,76,9,30,210,tone,2)
+ if i==0:
+  poly(jade,42,82,44,74,55,68,53,76,49,76,50,79);line(white,41,84,52,72,w=2)
+ elif i==1:
+  oval(sky,41,69,15,15);oval(dusk,46,68,12,12);star(52,75,4)
+ elif i==2:
+  for j in range(5):
+   a=j*math.pi*.4;oval(coral,45+5*math.sin(a),73-5*math.cos(a),7,7)
+  star(48,76,4,gold)
+ elif i==3:
+  oval(sea,41,69,15,15);oval(ice,42,69,12,12);star(46,73,5)
+ elif i==4:
+  for j in range(6):
+   a=j*math.pi/3;line(ice,48,76,48+8*math.sin(a),76-8*math.cos(a),w=2)
+  star(48,76,4)
+ elif i==5:
+  poly(ember,43,81,41,74,46,76,49,67,54,76,53,81,48,84);star(48,78,5,gold)
+ else:star(45,74,7,sky);star(52,78,7,pink);star(45,74,3)
+ finish(188+i)
+for i,tone in enumerate([hair,gold,jade]):
+ begin()
+ box(dusk,37,85,23,5);box(tone,39,84,19,3);box(navy,43,78,11,6)
+ line(tone,36,67,42,76,48,79,54,76,60,67,w=3)
+ jewel(48,63,10,tone);box(white,42,84,6,1);finish(195+i)
+
 atlas.save(out/"sprites.png")
 atlas.crop((0,0,96,96)).resize((256,256),Image.Resampling.NEAREST).save("tools/Gemini.ico",sizes=[(32,32),(48,48),(128,128),(256,256)])
 # stonework and vegetation

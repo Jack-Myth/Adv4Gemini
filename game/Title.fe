@@ -16,6 +16,7 @@ export class Title {
     def Title(game:w.World,level:string) {
         this.game=game; this.level=level; this.path=game.savePath;
         this.unreadable=!game.saved && this.HasFile();
+        if(game.incompatible) { this.message="存档版本不兼容，请开始新游戏"; }
         this.labels=["新游戏","读档","设置","退出"];
         if(game.saved) { this.row=1; }
     }
@@ -59,6 +60,7 @@ export class Title {
         } else if(this.row==1) {
             if(!this.HasFile()) { this.message="还没有存档"; return; }
             var loaded=w.World(this.path,this.level);
+            if(loaded.incompatible) { this.message="存档版本不兼容，请开始新游戏"; return; }
             if(!loaded.saved) { this.message="存档读取失败，请检查存档文件"; return; }
             this.game=loaded; this.active=false; loaded.sounds.Add(3);
         } else if(this.row==2) {

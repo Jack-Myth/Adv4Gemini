@@ -2,31 +2,79 @@ import w from "./game/World";
 import stdio;
 import json;
 import text;
+import menu from "./game/Title";
+import cfg from "./game/Settings";
 def Check(ok:bool,label:string) {
     if(!ok) { throw Error("Expansion: "+label); }
 }
 def Press(g:w.World,k:w.KeyState,i:number) {
     k.tap[i]=true; g.Step(k); k.Clear(true);
 }
+def Branches() {
+    var g=w.World(); var k=w.KeyState(); var count=0;
+    var tmp=".work/branch-test.json"; g.savePath=tmp;
+    for(var j=0;j<g.atlas.rooms.Length;j+=1) {
+        var r=g.atlas.rooms[j];
+        if(r.task=="") { continue; }
+        g.Enter(r.id,42,268); g.fade=0;
+        if(r.task=="relay") {
+            g.x=r.targets[0].x; g.Step(k);
+            Check(g.progress==1 && g.remaining>0,"first light");
+            g.remaining=1; g.Step(k);
+            Check(g.progress==0 && g.x==42,"timeout");
+            for(var i=0;i<r.targets.Length;i+=1) {
+                var p=r.targets[i]; g.x=p.x; g.y=p.y; g.z=p.z; g.Challenge();
+            }
+        } else {
+            if(r.duration>0) {
+                g.Strike(r.mobs[0],999,false); g.remaining=1; g.Step(k);
+                Check(r.mobs[0].hp>0 && !g.defeated.Contains(r.mobs[0].id),"hunt retry");
+            } else {
+                g.x=245; g.inv=400;
+                for(var t=0;t<240;t+=1) { g.Enemies(); g.Projectiles(); }
+            }
+            for(var i=0;i<r.mobs.Length;i+=1) { g.Strike(r.mobs[i],999,false); }
+            g.Challenge(); Check(g.owned.Contains(r.prize),"sigil reward");
+        }
+        Check(!g.Active() && !g.Locked(r.doors[1]),"open gate "+r.id);
+        count+=1;
+    }
+    var data=json.Parse(stdio.IO.ReadAllText(tmp)) as object;
+    data.revision=17;
+    stdio.IO.WriteAllText(tmp,json.Stringify(data));
+    var h=w.World(tmp);
+    Check(h.saved && !h.incompatible,"same major, different revision");
+    Check(count==14 && h.completed.Length==14 && h.coins==196,"all routes persisted");
+    Check(h.Capacity()==3 && h.equipped.Length==3 && h.owned.Length==7,"third socket");
+    h.Enter("path",112,268); h.fade=0; Press(h,k,10); Press(h,k,8);
+    Check(h.mode==7,"open sigils"); Press(h,k,4); Press(h,k,3); Press(h,k,3); Press(h,k,3); Press(h,k,4);
+    var s=w.World(tmp); Check(!s.equipped.Contains(0) && s.equipped.Contains(3),"swap and save");
+    s.hp=1; s.selected=0; s.Use(); Check(s.hp==6,"pearl healing");
+    s.equipped=[1,4,5]; s.mp=0; var enemy=s.room.mobs[0]; enemy.hp=25;
+    for(var j=0;j<3;j+=1) { s.Strike(enemy,2,true); }
+    Check(s.mp==5 && enemy.hp==15 && enemy.chill>0,"three hit synergy");
+    s.equipped=[6]; s.Attack(0); s.Strike(enemy,2,true);
+    Check(enemy.hp==10 && !s.imbued,"spell charge");
+    s.StartTrial(); Check(s.arenas.Length==3 && !s.Active(),"new guardians enter rush");
+}
 def main() {
     stdio.IO.CreateDirectories(".work");
-    var tmp=".work/migrate.json";
-    stdio.IO.WriteAllText(tmp,json.Stringify({version:3,room:"dawn",x:150,y:268,bag:[2,1,2,3,0,0],
-        pick:3,magic:[0,1,2],slots:[0,1,2],finished:false,defeated:[],taken:["sky-2","wreck-1"],
-        coins:4,shield:0,wings:false,hpMax:7,mpMax:7,visited:["dawn"],stops:[],spots:[]}));
-    var old=w.World(tmp);
-    Check(old.mpMax==14 && old.mp==14,"v3 cap with two crystals");
-    old.Save();
-    var restored=w.World(tmp);
-    Check(restored.mpMax==14 && restored.mp==14,"migrate only once");
-    restored.Enter("vault",631,145); restored.z=-41; restored.fade=0;
-    restored.Step(w.KeyState());
-    Check(restored.mpMax==16 && restored.mp==16,"last crystal grants two MP");
-    stdio.IO.WriteAllText(tmp,json.Stringify({version:2,room:"dawn",x:150,y:268,bag:[2,1,2,3],
-        pick:3,magic:[0,1,2],slots:[0,1,2],finished:true,defeated:["sun-0","moon-0"],taken:["path-0"]}));
-    var g=w.World(tmp); var k=w.KeyState();
-    Check(g.mpMax==10 && g.mp==10,"v2 starting MP");
-    Check(g.room.id=="dawn" && g.bag.Length==6 && g.bag[3]==3 && !g.finished && g.learned.Length==3,"v2");
+    var tmp=".work/version-test.json";
+    stdio.IO.WriteAllText(tmp,json.Stringify({version:4}));
+    var blocked=w.World(tmp);
+    Check(blocked.incompatible && !blocked.saved,"major version mismatch");
+    var old=stdio.IO.ReadAllText(tmp);
+    blocked.Save(); var title=menu.Title(blocked,"assets/world.json");
+    title.row=1; title.Choose(cfg.Settings());
+    Check(title.active && title.message!="" && stdio.IO.ReadAllText(tmp)==old,"load refused, save untouched");
+    stdio.IO.WriteAllText(tmp,json.Stringify({version:blocked.saveMajor+1}));
+    Check(w.World(tmp).incompatible,"future major version");
+    stdio.IO.WriteAllText(tmp,"{}"); Check(w.World(tmp).incompatible,"unversioned");
+    Branches();
+    var k=w.KeyState(); var g=w.World(); g.savePath=tmp;
+    g.Enter("dawn",150,268); g.fade=0;
+    g.bag[0]=2; g.defeated=["sun-0","moon-0"]; g.learned=[0,1,2]; g.slots=[0,1,2];
+    Press(g,k,10); Press(g,k,5);
     var rooms:Array<string> = ["fox","pirate","siren","hart","owl","titan","eclipse"];
     for(var i=0;i<rooms.Length;i+=1) {
         g.Enter(rooms[i],220,268); g.fade=0;
@@ -63,6 +111,5 @@ def main() {
         if(i==5) { Check(h.hp==6,"heal"); }
         else { Check(e.hp<130,h.spells[i]); }
     }
-    stdio.Console.PrintLine("Migration, bosses, spells, shop, travel, shield and ether OK");
+    stdio.Console.PrintLine("Save version, 14 challenges, sigils, bosses, spells, shop, travel, shield and ether OK");
 }
-

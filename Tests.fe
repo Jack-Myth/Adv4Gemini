@@ -112,7 +112,7 @@ def ChartFlow() {
         var r=g.atlas.rooms[i]; g.Enter(r.id,40,268);
     }
     c.Locate(g); c.Zoom(g,-1);
-    Check(c.points.Length==7 && c.explored==57 && c.links.Length==7,"all regions and final shortcut");
+    Check(c.points.Length==7 && c.explored==85 && c.links.Length==7,"all regions and final shortcut");
     var file=".work/legacy-bindings.json";
     stdio.IO.WriteAllText(file,json.Stringify({res:2,size:1,screen:false,sound:true,
         keys:["A","D","W","S","J","K","M","U","I","O","F"]}));
@@ -132,12 +132,25 @@ def Motion() {
     Check(g.hp==6,"depth contact");
     g=w.World(); g.x=725; Tap(g,k,5); Run(g,k,38);
     Check(g.grounded && g.y==200,"jump up");
-    k.held[3]=true; Tap(g,k,5); k.Clear(true); Run(g,k,25);
-    Check(g.grounded && g.y==268,"drop down");
+    k.held[3]=true; Tap(g,k,5);
+    Check(!g.grounded && g.y<200 && g.z>0,"jump toward camera from ledge");
+    k.Clear(true); Run(g,k,44);
+    Check(g.grounded && g.y==200,"land back on ledge");
+    k.held[3]=true; Run(g,k,3); Tap(g,k,5);
+    Check(!g.grounded && g.vy<0 && g.z>10,"jump with near already held");
+    Run(g,k,52); k.Clear(true);
+    Check(g.grounded && g.y==268 && g.z==90,"jump beyond near edge to ground");
     g.x=785; k.held[1]=true; Tap(g,k,5); Run(g,k,43);
     Check(g.x>914 && g.hp==7 && g.grounded,"jump over gap");
     g=w.World(); g.x=787; Run(g,k,18); k.Clear(true); Run(g,k,44);
     Check(g.x<810 && g.hp==6,"fall recovery");
+    var vaults:Array<string> = ["lagoon3","aeon3"];
+    for(var i=0;i<vaults.Length;i+=1) {
+        var room=g.atlas.Find(vaults[i]); var entry=room.doors[0];
+        g.Enter(room.id,entry.x,entry.y); g.fade=0;
+        k.held[3]=true; Run(g,k,100); k.Clear(true);
+        Check(g.grounded && g.y==268 && g.hp==6,"walk off vault ledges "+room.id);
+    }
 }
 def Doors() {
     var g=w.World(); var k=w.KeyState();
@@ -146,6 +159,11 @@ def Doors() {
         for(var j=0;j<room.doors.Length;j+=1) {
             var d=room.doors[j];
             g.Enter(room.id,d.x,d.y); g.fade=0;
+            if(d.gate!="") {
+                var pos=g.completed.IndexOf(d.gate);
+                if(pos>=0) { g.completed.RemoveAt(pos); }
+                g.Travel(j); Check(g.room.id==room.id,"challenge lock "+room.id); g.completed.Add(d.gate);
+            }
             if(d.lock!="") {
                 var stamp=g.defeated.IndexOf(d.lock);
                 if(stamp>=0) { g.defeated.RemoveAt(stamp); }
@@ -229,19 +247,33 @@ def Branches() {
         }
     }
 }
+// Cross the first timed course with normal movement and two jumps.
+def RelayRun() {
+    var g=w.World(); var k=w.KeyState(); g.Enter("belfry1",42,268); g.fade=0;
+    for(var i=0;i<600 && g.Active();i+=1) {
+        var p=g.room.targets[g.progress];
+        k.Clear(true);
+        if(g.x<p.x) { k.held[1]=true; }
+        if(g.z>p.z+3) { k.held[2]=true; }
+        if(g.z<p.z-3) { k.held[3]=true; }
+        if(g.grounded && ((g.x>645 && g.x<680) || (g.x>816 && g.x<838))) { k.tap[5]=true; }
+        g.Step(k);
+    }
+    Check(g.completed.Contains("belfry1") && g.hp==g.hpMax && g.coins==8,"relay with normal movement");
+}
 // Fight with ordinary controls at full enemy health and normal cooldowns.
 def Duel() {
     var g=w.World(); var k=w.KeyState();
-    var stages:Array<string> = ["sun","moon"];
-    for(var i=0;i<2;i+=1) {
+    var stages:Array<string> = ["sun","moon","belfry2"];
+    for(var i=0;i<stages.Length;i+=1) {
         g.Enter(stages[i],35,268); g.hp=7;
         var e=g.room.mobs[0];
         for(var j=0;j<1800 && e.hp>0 && g.hp>0;j+=1) {
             var dx=e.x-g.x; var dist=math.Abs(dx);
             k.Clear(true);
             if(dist>61 || dx*g.dir<0) { if(dx>0) { k.held[1]=true; } else { k.held[0]=true; } }
-            if(g.attack==0 && dist<85 && g.mp>=2 && i>0) { k.tap[8]=true; }
-            else if(g.attack==0 && dist<75 && g.mp>=1 && i==0) { k.tap[7]=true; }
+            if(g.attack==0 && dist<85 && g.mp>=2 && i==1) { k.tap[8]=true; }
+            else if(g.attack==0 && dist<75 && g.mp>=1 && i!=1) { k.tap[7]=true; }
             else if(dist<=88) { k.held[4]=true; }
             Run(g,k,1);
         }
@@ -250,6 +282,6 @@ def Duel() {
 }
 def main() {
     stdio.IO.CreateDirectories(".work");
-    TitleFlow(); ChartFlow(); Inventory(); Motion(); Doors(); Branches(); Duel(); Fight(); Checkpoint();
+    TitleFlow(); ChartFlow(); Inventory(); Motion(); Doors(); Branches(); RelayRun(); Duel(); Fight(); Checkpoint();
     stdio.Console.PrintLine(text.FormatInt(checks)+" checks passed");
 }

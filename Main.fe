@@ -59,7 +59,7 @@ def Preview(view:v.View,g:w.World,o:settings.Settings,dir:string) {
         if(g.room.id=="titan") { g.room.mobs[0].clock=48; }
         Capture(view,g,o,dir+"/"+stages[i]+".png");
     }
-    var climbs:Array<string> = ["windspire","sakuraRise","spire","apex"];
+    var climbs:Array<string> = ["windspire","sakuraRise","spire","apex","lunar1"];
     for(var i=0;i<climbs.Length;i+=1) {
         var r=g.atlas.Find(climbs[i]);
         var p=r.floor[5];
@@ -68,6 +68,19 @@ def Preview(view:v.View,g:w.World,o:settings.Settings,dir:string) {
     }
     g.cursor=4; g.mode=2; Capture(view,g,o,dir+"/magic.png");
     g.mode=6; g.timeout=0; Capture(view,g,o,dir+"/shop.png");
+    g.mode=0;
+    var branch:Array<string> = ["belfry1","belfry2","lagoon2","aeon2","ember2"];
+    for(var j=0;j<branch.Length;j+=1) {
+        g.Enter(branch[j],194,268); g.fade=0; g.inv=0;
+        if(j==0) { g.progress=1; g.remaining=730; }
+        Capture(view,g,o,dir+"/"+branch[j]+".png");
+    }
+    g.Enter("path",112,268); g.fade=0; g.inv=0;
+    g.owned=[0,1,2,3,5]; g.equipped=[1,3]; g.mode=7; g.cursor=3;
+    Capture(view,g,o,dir+"/sigils.png");
+    g.mode=1; Capture(view,g,o,dir+"/bench.png");
+    g.mode=0; g.Enter("lagoon3",523,-208); g.fade=0; g.inv=0;
+    Capture(view,g,o,dir+"/vault-descent.png");
     g.mode=0; o.menu=true;
     Capture(view,g,o,dir+"/settings.png");
     // Independent fixture: simulate just the places visited along a route.
@@ -203,7 +216,7 @@ def main() {
                 if(!m.ready) { o.error="音频设备不可用"; }
                 var menu=title.Title(g,level);
                 // External maps are direct launchers for level previews.
-                if(args.Length>=2 && args[0]=="--map") { menu.active=false; }
+                if(args.Length>=2 && args[0]=="--map" && !menu.unreadable) { menu.active=false; }
                 try { Play(app,view,menu,o,m,smoke); } finally { m.Close(); }
             }
         } finally { view.Close(); }

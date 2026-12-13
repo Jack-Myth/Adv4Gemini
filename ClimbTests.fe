@@ -26,7 +26,7 @@ def main() {
                 if(g.x<target-3) { k.held[1]=true; }
                 if(g.x>target+3) { k.held[0]=true; }
                 var z=(b.farZ+b.nearZ)/2;
-                if(f>0 && g.z<z-3) { k.held[3]=true; }
+                if(g.z<z-3) { k.held[3]=true; }
                 if(g.z>z+3) { k.held[2]=true; }
                 g.Step(k); k.Clear(true);
             }

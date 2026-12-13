@@ -20,15 +20,20 @@ export class Actor {
 
 
 export class Exit {
+    var gate="";
     var side=""; var x=0; var y=0; var to=""; var at=0; var height=0; var lock="";
     def Exit(a:Array) {
         this.side=a[0] as string; this.x=a[1] as number; this.y=a[2] as number;
         this.to=a[3] as string; this.at=a[4] as number; this.height=a[5] as number;
         this.lock=a[6] as string;
+        if(a.Length>=8) { this.gate=a[7] as string; }
         if(this.side!="up" && this.side!="left" && this.side!="right") { throw Error("Invalid exit "+this.side); }
     }
 }
 export class Room {
+    var branch= -1;
+    var task=""; var duration=0; var prize=-1;
+    var targets:Array<Actor> = [];
     var region=-1; var gridX=0; var gridY=0;
     var tower=false; var top=268;
     var id=""; var name=""; var sky=""; var pan=0; var width=0;
@@ -52,6 +57,9 @@ export class Room {
         this.id=d.id as string; this.name=d.name as string; this.sky=d.sky as string;
         this.width=d.width as number; this.pan=d.pan as number;
         this.tower=json.GetOrDefault(d,"tower",false) as bool;
+        var badge=json.GetOrDefault(d,"branch","") as string;
+        this.branch=c.sigils.IndexOf(badge);
+        if(badge!="" && this.branch<0) { throw Error("Invalid branch: "+this.id); }
         if(this.width<640) { throw Error("Room too narrow: "+this.id); }
         var rows=json.GetOrDefault(d,"trees",[]) as Array;
         for(var i=0;i<rows.Length;i+=1) { this.trees.Add(rows[i] as number); }
@@ -102,7 +110,7 @@ export class Room {
                 if(section==0) {
                     e.farZ=math.Max(-90,p.farZ); e.nearZ=math.Min(90,p.nearZ);
                     e.kind=c.enemies.IndexOf(a[1] as string);
-                    e.boss=e.kind>=2 && e.kind<=10;
+                    e.boss=(e.kind>=2 && e.kind<=10) || (e.kind>=15 && e.kind<=17);
                     e.reward=c.magic.IndexOf(a[5] as string);
                     if(e.reward<0 && (a[5] as string)!="") { throw Error("Invalid magic: "+e.id); }
                     e.left=math.Max(p.x+18,e.x-154); e.right=math.Min(p.end-18,e.x+154);
@@ -112,6 +120,30 @@ export class Room {
                 if(a.Length>at) { e.z=a[at] as number; e.startZ=e.z; }
                 if(e.z<p.farZ || e.z>p.nearZ) { throw Error("Invalid depth: "+e.id); }
                 if(e.kind<0 || e.hp<1) { throw Error("Bad spawn: "+e.id); }
+            }
+        }
+        var quest=json.GetOrDefault(d,"challenge",[]) as Array;
+        if(quest.Length>0) {
+            this.task=quest[0] as string; this.duration=(quest[1] as number)*60;
+            var key=quest[2] as string; this.prize=c.sigils.IndexOf(key);
+            if(this.prize<0 && key!="") { throw Error("Invalid sigil: "+this.id); }
+            if(this.task=="relay") {
+                var track=quest[3] as Array;
+                for(var i=0;i<track.Length;i+=1) {
+                    var a=track[i] as Array;
+                    var point=Actor(a[0] as number,a[1] as number,0,1);
+                    point.z=a[2] as number;
+                    var p=this.Surface(point.x,point.y);
+                    if(point.z<p.farZ || point.z>p.nearZ || math.Abs(point.z)>90) { throw Error("Relay depth: "+this.id); }
+                    this.targets.Add(point);
+                }
+                if(this.targets.Length<2 || this.duration<=0) { throw Error("Invalid relay: "+this.id); }
+            } else if(this.task!="hunt" || this.mobs.Length==0 || this.duration<0) {
+                throw Error("Invalid challenge: "+this.id);
+            } else {
+                for(var j=0;j<this.mobs.Length;j+=1) {
+                    if(this.mobs[j].reward>=0) { throw Error("Hunt uses room reward: "+this.id); }
+                }
             }
         }
         rows=d.goal as Array;
@@ -189,6 +221,7 @@ export class Atlas {
             for(var j=0;j<r.doors.Length;j+=1) {
                 var e=r.doors[j]; this.Find(e.to).Surface(e.at,e.height);
                 if(!foes.Contains(e.lock)) { throw Error("Exit lock "+e.lock); }
+                if(e.gate!="" && this.Find(e.gate).task=="") { throw Error("Unknown challenge: "+e.gate); }
             }
         }
     }

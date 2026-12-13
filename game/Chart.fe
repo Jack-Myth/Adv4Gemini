@@ -62,6 +62,7 @@ export class Chart {
                     p.name=zone.name; p.gx=zone.x; p.gy=zone.y;
                 } else {
                     p.seat=g.stops.Contains(r.id);
+                    if(r.task!="") { p.cleared=g.completed.Contains(r.id); }
                     for(var j=0;j<r.mobs.Length;j+=1) {
                         var e=r.mobs[j];
                         if(e.boss) { p.boss=e.kind; p.cleared=g.defeated.Contains(e.id); break; }
@@ -84,7 +85,7 @@ export class Chart {
                 if(!g.visited.Contains(d.to)) { continue; }
                 this.points[a].exits+=1;
                 var dest=atlas.Find(d.to); var b=this.Index(dest);
-                var locked=d.lock!="" && !g.defeated.Contains(d.lock);
+                var locked=g.Locked(d);
                 if(this.zoom!=0 && b<0) {
                     var p=this.points[a];
                     if(p.neighbors!="") { p.neighbors+="  /  "; }
@@ -110,6 +111,7 @@ export class Chart {
         }
         this.scale=1+math.Max(0,this.zoom-1)*0.42;
         var dx=101*this.scale; var dy=70*this.scale;
+        if(this.zoom==1 && bottom-top==3) { dy=54; }
         this.width=84*this.scale; this.height=42*this.scale;
         if(this.zoom==0) { dx=149; dy=105; this.width=123; this.height=73; }
         var midX=(left+right)/2; var midY=(top+bottom)/2;
