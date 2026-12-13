@@ -1,11 +1,26 @@
 # 地图扩展
 
-在 [assets/world.json](assets/world.json) 的 rooms 数组中新增房间，给它一个唯一 id，再从现有房间加一条出口指向它。去程和回程分别配置，可以制作单向落差或循环捷径。地图使用 UTF-8 JSON，不支持注释和末尾逗号。
+[assets/world.json](assets/world.json) 只保存默认出生点 `start` 和按顺序排列的 `levels` 文件列表。每个大关文件包含本区的地图布局和全部房间。地图使用 UTF-8 JSON，不支持注释和末尾逗号。
+
+| 大关 | 文件 | 房间 |
+| --- | --- | --- |
+| 晴风王都 | [01-sunrise.json](assets/levels/01-sunrise.json) | 10 |
+| 月冠水城 | [02-moon.json](assets/levels/02-moon.json) | 11 |
+| 千樱山谷 | [03-sakura.json](assets/levels/03-sakura.json) | 14 |
+| 白帆群岛 | [04-tide.json](assets/levels/04-tide.json) | 14 |
+| 极光雪原 | [05-frost.json](assets/levels/05-frost.json) | 13 |
+| 铸日空域 | [06-forge.json](assets/levels/06-forge.json) | 13 |
+| 双曜天境 | [07-zenith.json](assets/levels/07-zenith.json) | 10 |
+
+在目标大关的 `rooms` 数组里新增房间，给它全局唯一的 ID，再在同一文件的 `region[3]` 添加地图坐标。去程和回程分别配置，可以制作单向落差或循环捷径。加载器合并所有大关后才检查出口、锁和挑战 ID，因此可以直接跨文件引用。调整房间长度时别忘了更新其他房间指向这里的落点。增加大关只需新建文件并把相对路径追加到清单的 `levels`。
+
+大关文件中的 `region` 是一个布局条目，格式为 `[大关名, 世界列, 世界行, 房间坐标列表]`。直接打开大关文件时，`world` 指向完整清单，`start` 指定试跑起点。每条路径都相对于写下它的 JSON 文件。游戏从清单进入时只使用各大关的 `region` 和 `rooms`，不会递归加载。独立单文件地图仍支持 `start`、`rooms` 和可选的 `regions`。
 
 双击 PlayMap.cmd 测试当前地图，或把任意地图拖上去。也可以执行以下命令。
 
 ```powershell
 .\dist\Gemini.exe --map .\assets\world.json
+.\dist\Gemini.exe --map .\assets\levels\04-tide.json
 ```
 
 独立版默认加载打包时的地图。直接修改外部 JSON 后用上述方式运行即可。要将修改后的默认地图放进 EXE，再运行 build.ps1。若改动了存档所在的房间或删除了椅子下方的平台，测试时请先改名备份对应的 .save.json。
@@ -40,6 +55,7 @@
 | sky / pan | sun、moon、sakura、tide、frost、forge，pan 是远景取景偏移 0 到 1 |
 | tower | 可选，true 启用纵向跟随、引导标记、剖面地图与坠落保护 |
 | tip | 可选，进房时短暂显示的文字 |
+| sections | 可选，路段列表。横向按 X 从小到大写入，如 `[[1230,"溪畔花径"],[2460,"钟塔引桥"]]`。纵向按悬台 Y 从大到小排列。第一段沿用房间名，不需要写入列表。路段只改变地名提示，不切房或新增存档点 |
 | branch | 可选，填本支路的徽记名，例如 `"gale"`。指向这个房间的交互星门会显示对应徽记 |
 | challenge | 可选，配置点灯或讨伐目标，格式见下文 |
 | platforms | [左 X, 右 X, Y, 材质, 远 Z, 近 Z]。最后两项可一同省略，默认 -120、120。stone 为石路，vine 为悬台。下行路线需留出能走下边缘的空间 |

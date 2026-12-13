@@ -1,9 +1,17 @@
 """Original indexed pixel drawings. Each 96px frame is aligned to (48,90)."""
 from PIL import Image, ImageDraw, ImageOps, ImageFilter
-import math, random
+import math, random, shutil, subprocess
 from pathlib import Path
 random.seed(40)
 out=Path("assets")
+ff=shutil.which("ffmpeg") or next(Path("D:/Tools").glob("ffmpeg*/bin/ffmpeg.exe"))
+def save_jxl(image,name):
+ data=subprocess.run([str(ff),"-v","error","-f","rawvideo","-pixel_format","rgba",
+                      "-video_size",f"{image.width}x{image.height}","-i","pipe:0",
+                      "-frames:v","1","-c:v","libjxl","-distance","0","-effort","8",
+                      "-f","image2pipe","pipe:1"],input=image.tobytes(),stdout=subprocess.PIPE,check=True)
+ (out/(name+".jxl")).write_bytes(data.stdout)
+
 atlas=Image.new("RGBA",(960,1920))
 ink="241c49"; hair="8584ec"; deep="4d459d"; light="b2cdff"; pink="e19bff"; skin="ffdfd3"; white="fff9ef"; gold="ffcf72"; navy="39356d"; sky="76ecff"
 def c(v):return "#"+v
@@ -25,22 +33,23 @@ def finish(n,mirror=False,outline=True):
  atlas.paste(base,(n%10*96,n//10*96))
  if mirror:
   m=n+20;atlas.paste(ImageOps.mirror(base),(m%10*96,m//10*96))
-def gemini(n):
+def gemini(n,rear=False):
  global ox,oy
  running=4<=n<=9; sit=n==16; dash=n==14; hit=n in [12,13]; air=n in [10,11]
  bob=[0,1,1,0,1,-1,-2,1,-1,-2,-2,0,1,2,4,-2,-4,2][n]
  begin(16,29+bob)
  wave=[0,-2,0,2][n%4]
  # tail, windblown locks, ribbon tails
- trail=12 if running or dash else 0
- for i,col in [(7,ink),(5,hair),(3,pink)]:
-  line(col,30,45,21,51,12-trail,49+wave,9-trail,43+wave,11-trail,40+wave,w=i)
- poly(deep,18,20,45,19,47,39,54,48+wave,44,45,46,52,28,47,15-trail,53,18-trail,48,5-trail,47+wave,11-trail,44,4-trail,41+wave,13-trail,39)
- poly(hair,17,22,43,19,47,39,51,45,41,39,27,42,16-trail,49,18-trail,45,7-trail,46+wave,14-trail,42,7-trail,41+wave,14-trail,37)
- poly(pink,14-trail,39,7-trail,41+wave,15-trail,42,10-trail,45+wave,18-trail,43,23,38)
- line(light,18,29,16-trail,38,12-trail,40)
- poly(navy,29,41,14-trail,45,8-trail,54,22,50,25,55,32,49)
- line(gold,9-trail,53,20,49,24,52)
+ trail=8 if dash else (3 if running else 0)
+ if not rear:
+  for i,col in [(7,ink),(5,hair),(3,pink)]:
+   line(col,30,45,21,51,12-trail,49+wave,9-trail,43+wave,11-trail,40+wave,w=i)
+  poly(deep,18,20,45,19,47,39,54,48+wave,44,45,46,52,28,47,15-trail,53,18-trail,48,5-trail,47+wave,11-trail,44,4-trail,41+wave,13-trail,39)
+  poly(hair,17,22,43,19,47,39,51,45,41,39,27,42,16-trail,49,18-trail,45,7-trail,46+wave,14-trail,42,7-trail,41+wave,14-trail,37)
+  poly(pink,14-trail,39,7-trail,41+wave,15-trail,42,10-trail,45+wave,18-trail,43,23,38)
+  line(light,18,29,16-trail,38,12-trail,40)
+  poly(navy,29,41,14-trail,45,8-trail,54,22,50,25,55,32,49)
+  line(gold,9-trail,53,20,49,24,52)
  # articulated legs, cuffs and boots
  step=[0,5,8,0,-5,-8][n%6] if running else 1
  if air or dash:step=7
@@ -68,7 +77,8 @@ def gemini(n):
   oval(ink,tx-4,ty-3,9,8);oval(navy,tx-3,ty-2,7,5);line(gold,tx-2,ty-1,tx+2,ty-1)
   oval(skin,tx-1,ty+1,4,3)
  # head incl ears
- ox+=3 if running or hit or dash else 0
+ if not rear:
+  ox+=3 if running or hit or dash else 0
  oy-=1
  for x,side in [(16,-1),(46,1)]:
   poly(deep,x-side*2,17,x+side*1,2,x-side*12,9)
@@ -76,6 +86,20 @@ def gemini(n):
   poly("f48eb9",x-side*3,14,x,5,x-side*8,10)
   poly("ffdef2",x-side*4,14,x-side*2,8,x-side*8,12)
   oval(deep,x-5,13,11,11);oval(hair,x-4,13,9,8)
+ if rear:
+  # Rear walk. The twin buns and tapered ombré hair cover the back of the coat.
+  oval(deep,15,6,34,29);oval(hair,16,5,32,27)
+  poly(deep,16,19,19,30,14,40+wave,10,42+wave,18,44,25,40,24,47,33,43,39,46,38,41,47,44,53,40,47,36,46,18)
+  poly(hair,17,18,21,30,16,40+wave,12,42+wave,19,42,28,36,25,45,33,41,38,44,36,36,46,42,50,41,45,36,45,18)
+  poly("ad86f4",17,40+wave,25,31,23,38,29,34,25,44,34,38,37,43,36,35,44,40,38,31,46,39,50,41,45,41,36,37,36,42,30,40,26,44,28,36)
+  line(light,19,18,23,11,30,8,37,9,44,14);line(light,25,14,27,15,30,13,33,15,38,13,w=2)
+  line(pink,16,41,22,39,23,37);line(pink,40,38,44,41,48,41)
+  line(hair,30,7,29,4,31,1,35,0,37,1,w=2)
+  for x in (15,47):
+   oval(deep,x-5,13,11,11);oval(hair,x-4,13,9,8);line(light,x-3,16,x,14,x+2,15)
+  star(17,16,6,gold);star(17,16,4,white);star(17,16,3,sky)
+  finish(76+n)
+  return
  oval(deep,15,6,34,29);oval(hair,16,5,32,27)
  oval("e994a0",21,13,26,22);oval(skin,22,14,25,21)
  for x,col,b in [(28,"d53a81","ff89bd"),(40,"be682b","ffc142")]:
@@ -99,17 +123,7 @@ def gemini(n):
  star(39,18,2);star(19,28,2,gold)
  finish(n,True)
  if running:
-  # Rear walk. The twin buns and tapered ombré hair cover the back of the coat.
-  oval(deep,15,6,34,29);oval(hair,16,5,32,27)
-  poly(deep,16,19,19,30,14,40+wave,10,42+wave,18,44,25,40,24,47,33,43,39,46,38,41,47,44,53,40,47,36,46,18)
-  poly(hair,17,18,21,30,16,40+wave,12,42+wave,19,42,28,36,25,45,33,41,38,44,36,36,46,42,50,41,45,36,45,18)
-  poly("ad86f4",17,40+wave,25,31,23,38,29,34,25,44,34,38,37,43,36,35,44,40,38,31,46,39,50,41,45,41,36,37,36,42,30,40,26,44,28,36)
-  line(light,19,18,23,11,30,8,37,9,44,14);line(light,25,14,27,15,30,13,33,15,38,13,w=2)
-  line(pink,16,41,22,39,23,37);line(pink,40,38,44,41,48,41)
-  for x in (15,47):
-   oval(deep,x-5,13,11,11);oval(hair,x-4,13,9,8);line(light,x-3,16,x,14,x+2,15)
-  star(17,16,6,gold);star(17,16,4,white);star(17,16,3,sky)
-  finish(76+n)
+  gemini(n,True)
 for i in range(18):gemini(i)
 # enemies
 for f in range(4):
@@ -564,7 +578,7 @@ for i,tone in enumerate([hair,gold,jade]):
  line(tone,36,67,42,76,48,79,54,76,60,67,w=3)
  jewel(48,63,10,tone);box(white,42,84,6,1);finish(195+i)
 
-atlas.save(out/"sprites.png")
+save_jxl(atlas,"sprites")
 atlas.crop((0,0,96,96)).resize((256,256),Image.Resampling.NEAREST).save("tools/Gemini.ico",sizes=[(32,32),(48,48),(128,128),(256,256)])
 # stonework and vegetation
 from random import randint as ri,choice
@@ -594,7 +608,7 @@ for i in range(70):
  if i%4==0:
   for j in range(ri(3,16)):foliage(x+int(math.sin(j)*2),j*4,3,["306662","539356","7db546"])
 for i in range(45):grass(ri(0,255),5,5)
-im.save(out/"wall.png")
+save_jxl(im,"wall")
 canvas(256,96);box("776272",0,0,256,96)
 for j in range(6):
  for x in range(-32+j%2*16,256,32):
@@ -603,7 +617,7 @@ for j in range(6):
   for k in range(8):box(choice(["e2bd94","f3d2a2","b79182"]),x+ri(0,24),y+ri(3,12),ri(1,6),2)
 for x in range(0,256,4):
  for y in (0,92):foliage(x,y,ri(3,10),["417052","649856","86aa4e","cace61"])
-im.save(out/"road.png")
+save_jxl(im,"road")
 canvas(384,192)
 for x in range(0,384,5):
  y=ri(76,94)+int(math.sin(x/24)*9);box("24515a",x,y,6,128)
@@ -612,7 +626,7 @@ for x in range(0,384,5):
 for i in range(8):
  x=ri(0,384);y=ri(92,110)
  for j in range(8):foliage(x+ri(-2,2),y+j*3,4,["2a4654","254150"])
-im.save(out/"hedge.png")
+save_jxl(im,"hedge")
 canvas(240,342)
 line("403049",118,342,103,241,112,164,81,108,86,68,w=26)
 for i in range(42):
@@ -629,13 +643,13 @@ for i in range(220):
  if ri(0,2)>0:foliage(x+7,y-8,15,["89bf5e","a5d461","cce66d","ffe885"])
  if ri(0,5)==0:
   for j in range(ri(5,21)):foliage(x,y+j*3,4,["327366","97bf5d","508353"])
-im.save(out/"tree.png")
+save_jxl(im,"tree")
 canvas(256,96)
 for i in range(80):grass(ri(0,256),82,9)
-im.save(out/"grass.png")
+save_jxl(im,"grass")
 canvas(128,128)
 for x in range(128):
  for y in range(128):
   r=math.hypot(x-63.5,y-63.5)/64
   im.putpixel((x,y),(255,255,255,int(max(0,1-r)**2.7*255)))
-im.save(out/"glow.png")
+save_jxl(im,"glow")

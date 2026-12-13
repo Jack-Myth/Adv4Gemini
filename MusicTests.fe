@@ -1,0 +1,57 @@
+import audio;
+import time;
+import stdio;
+import rk from "./src/RenderKit";
+import music from "./game/Music";
+import pacing from "./game/Pacing";
+import w from "./game/World";
+
+var fieldStarts=0;
+var bossStarts=0;
+var effectStarts=0;
+var finished=0;
+def Finished(sound:audio.Sound) { finished+=1; }
+def Field(sound:audio.Sound) { fieldStarts+=1; }
+def Boss(sound:audio.Sound) { bossStarts+=1; }
+def Effect(sound:audio.Sound) { effectStarts+=1; }
+
+def Frames(m:music.Music,g:w.World,enabled:bool,seconds:number) {
+    var timer=pacing.FramePacer(); var end=time.Monotonic()+seconds;
+    while(time.Monotonic()<end) {
+        var start=time.Monotonic();
+        m.Update(g,enabled);
+        timer.Wait(start,120,false,!enabled);
+    }
+    if(!m.ready) { throw Error("Audio unavailable"); }
+}
+def main() {
+    var app=rk.Application(320,180,"Music test","d3d11",true);
+    try {
+        var g=w.World(); var m=music.Music(app);
+        try {
+            if(!m.ready) { throw Error("Audio initialization failed"); }
+            var field=m.tracks[8]; var boss=m.tracks[9];
+            for(var i=0;i<m.tracks.Length;i+=1) {
+                if(m.tracks[i].Loop!=(i>=8)) { throw Error("Wrong loop setting"); }
+            }
+            field.OnFinished=Finished; boss.OnFinished=Finished;
+            field.OnPlay=Field; boss.OnPlay=Boss; m.tracks[0].OnPlay=Effect;
+            m.Update(g,true);
+            for(var n=0;n<2;n+=1) {
+                field.Seek(field.Duration-0.1);
+                g.sounds.Add(0);
+                Frames(m,g,true,0.5);
+                if(finished!=0 || fieldStarts!=1 || effectStarts!=n+1) { throw Error("Field music loop or one-shot effect failed"); }
+            }
+            field.Seek(field.Duration-0.1);
+            g.Enter("sun",35,268); m.Update(g,true);
+            boss.Seek(boss.Duration-0.1);
+            Frames(m,g,true,0.5);
+            if(finished!=0 || fieldStarts!=1 || bossStarts!=1 || m.active!=9) { throw Error("Boss music switch or loop failed"); }
+            boss.Seek(boss.Duration-0.1);
+            Frames(m,g,false,0.35);
+            if(m.active!= -1 || bossStarts!=1) { throw Error("Stopped music restarted"); }
+            stdio.Console.PrintLine("Field and boss loops, track switch, effects and mute OK");
+        } finally { m.Close(); }
+    } finally { app.Close(); }
+}

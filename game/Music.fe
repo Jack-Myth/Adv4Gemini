@@ -4,8 +4,6 @@ import stdio;
 import rk from "../src/RenderKit";
 import w from "./World";
 
-def Loop(sound:audio.Sound) { sound.Play(); }
-
 export class Music {
     var tracks:Array<audio.Sound> = [];
     var active=-1; var ready=false;
@@ -16,7 +14,7 @@ export class Music {
                 var name="fx"+text.FormatInt(i);
                 if(i>=8) { name=musicNames[i-8]; }
                 var sound=audio.Open(app.Assets.Resolve(name+".opus"));
-                if(i>=8) { sound.OnFinished=Loop; }
+                if(i>=8) { sound.Loop=true; }
                 this.tracks.Add(sound);
             }
             this.ready=true;

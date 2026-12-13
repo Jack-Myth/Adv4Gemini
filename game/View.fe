@@ -30,13 +30,13 @@ export class View {
         this.c=render.Canvas2D.Create(app.Device);
         this.ctx=core.UiContext(app.Window,app.Device,this.c,fw.App.LoadDefaultFont(""),core.Theme.Dark());
         this.label=ui.Label("");
-        this.atlas=render.Texture.CreateFromImage(app.Device,render.Image.Load(app.Assets.Resolve("sprites.png")),{MagFilter:"point",MinFilter:"point"});
-        this.halo=app.Assets.LoadTexture("glow.png");
+        this.atlas=render.Texture.CreateFromImage(app.Device,render.Image.Load(app.Assets.Resolve("sprites.jxl")),{MagFilter:"point",MinFilter:"point"});
+        this.halo=app.Assets.LoadTexture("glow.jxl");
         this.stage=scene.Stage(app,this.atlas,this.halo);
         this.titleScene=rk.Scene();
         this.sky=app.Assets.LoadFragment("Title.hlsl"); this.sky.Map=this.stage.sun;
         this.titleScene.Add(rk.Mesh(rk.PlaneGeometry(640,360),this.sky));
-        this.hedge=render.Texture.CreateFromImage(app.Device,render.Image.Load(app.Assets.Resolve("hedge.png")),{WrapV:"clamp"});
+        this.hedge=render.Texture.CreateFromImage(app.Device,render.Image.Load(app.Assets.Resolve("hedge.jxl")),{WrapV:"clamp"});
         this.cream=core.Color(1,0.99,0.94); this.gold=core.Color(1,0.84,0.49);
         this.dim=core.Color(0.69,0.77,0.9); this.dark=core.Color(0.075,0.078,0.19,0.91); this.blue=core.Color(0.5,0.95,1);
     }
@@ -80,10 +80,15 @@ export class View {
     def Scale(y:number,z:number) { return this.stage.Scale(y,z); }
     def X(x:number,y:number,z:number) { return 320+(x-this.cam-320)*this.Scale(y,z); }
     def Y(y:number,z:number) { return this.stage.Height(y,z); }
+    // Skip distant storeys before projection, including anything behind the camera.
+    def InView(x:number,y:number) {
+        return x>this.cam-230 && x<this.cam+870 && y+this.stage.lift> -240 && y+this.stage.lift<740;
+    }
     def Landscape(g:w.World) {
         var r=g.room; var t=this.t;
         for(var i=0;i<r.doors.Length && !g.trial;i+=1) {
-            var d=r.doors[i]; this.stage.world.Anchor(d.y,0); var x=this.X(d.x,d.y,0); var y=this.Y(d.y,0); var col=this.blue;
+            var d=r.doors[i]; if(!this.InView(d.x,d.y)) { continue; }
+            this.stage.world.Anchor(d.y,0); var x=this.X(d.x,d.y,0); var y=this.Y(d.y,0); var col=this.blue;
             if(d.side=="left") { x+=15; }
             if(d.side=="right") { x-=15; }
             var closed=g.Locked(d);
@@ -98,6 +103,7 @@ export class View {
         }
         for(var i=0;i<r.targets.Length;i+=1) {
             var p=r.targets[i];
+            if(!this.InView(p.x,p.y)) { continue; }
             var x=this.X(p.x,p.y,p.z); var y=this.Y(p.y,p.z);
             if(x< -60 || x>700 || y< -30 || y>420) { continue; }
             this.stage.world.Anchor(p.y,p.z); this.stage.world.Contact(p.x,p.y,p.z,28);
@@ -109,19 +115,21 @@ export class View {
             }
             this.stage.world.Body(frame,p.x,p.y,p.z,1);
         }
-        if(r.goal>=0) {
+        if(r.goal>=0 && this.InView(r.goal,r.goalY)) {
             this.stage.world.Anchor(r.goalY,0);
             var gx=this.X(r.goal,r.goalY,0); var gy=this.Y(r.goalY,0);
             this.Glow(gx,gy-45,98,this.gold);
             this.Sprite(58,gx,gy,1.4); this.Icon(6,gx,gy-50,1.45);
         }
         for(var i=0;i<r.seats.Length;i+=1) {
-            var b=r.seats[i]; var x=this.X(b.x,b.y,0); var by=this.Y(b.y,0);
+            var b=r.seats[i]; if(!this.InView(b.x,b.y)) { continue; }
+            var x=this.X(b.x,b.y,0); var by=this.Y(b.y,0);
             this.stage.world.Anchor(b.y,0); this.stage.world.Contact(b.x,b.y,0,52); this.Glow(x,by-28,65,core.Color(1,0.84,0.41,0.6));
             this.Sprite(56,x,by); this.Icon(7,x,by-54+3*math.Sin(t*3),0.58,this.gold);
         }
         for(var i=0;i<r.devices.Length;i+=1) {
-            var d=r.devices[i]; var x=this.X(d.x,d.y,d.z); var y=this.Y(d.y,d.z);
+            var d=r.devices[i]; if(!this.InView(d.x,d.y)) { continue; }
+            var x=this.X(d.x,d.y,d.z); var y=this.Y(d.y,d.z);
             if(x< -60 || x>700) { continue; }
             this.stage.world.Anchor(d.y,d.z);
             this.stage.world.Contact(d.x,d.y,d.z,50);
@@ -145,7 +153,7 @@ export class View {
             }
         }
         for(var i=0;i<r.drops.Length;i+=1) {
-            var d=r.drops[i]; if(d.hp<=0) { continue; }
+            var d=r.drops[i]; if(d.hp<=0 || !this.InView(d.x,d.y)) { continue; }
             var x=this.X(d.x,d.y,d.z); var y=this.Y(d.y,d.z)-24+3*math.Sin(t*3+i);
             this.stage.world.Anchor(d.y,d.z); this.stage.world.Contact(d.x,d.y,d.z,22); this.Glow(x,y,38,this.gold); this.Icon(g.book.icons[d.kind],x,y);
             this.Icon(7,x+11,y-12,0.34);
@@ -155,7 +163,7 @@ export class View {
         this.boss="";
         for(var i=0;i<g.room.mobs.Length;i+=1) {
             var e=g.room.mobs[i];
-            if(e.hp<=0) { continue; }
+            if(e.hp<=0 || !this.InView(e.x,e.y)) { continue; }
             this.stage.world.Anchor(e.y,e.z);
             var x=this.X(e.x,e.y,e.z); var y=this.Y(e.y,e.z);
             if(x< -90 || x>730) { continue; }
@@ -233,7 +241,8 @@ export class View {
     }
     def Effects(g:w.World) {
         for(var i=0;i<g.effects.Length;i+=1) {
-            var f=g.effects[i]; var a=f.kind; var px=this.X(f.x,f.y,f.z); var py=this.Y(f.y,f.z); var life=f.ttl/f.life;
+            var f=g.effects[i]; if(!this.InView(f.x,f.y)) { continue; }
+            var a=f.kind; var px=this.X(f.x,f.y,f.z); var py=this.Y(f.y,f.z); var life=f.ttl/f.life;
             this.stage.world.Anchor(f.y,f.z);
             if(a==1 || a==2) { this.Icon(a,px,py); }
             if(a==3 || a==4) {
@@ -462,7 +471,7 @@ export class View {
             if(i>=g.mp) { col=core.Color(0.29,0.33,0.5); }
             this.Icon(7,16+starStep*(i+0.5),43,0.395,col);
         }
-        this.Panel(559,12,69,20); this.Text("Tab   设置",593,22,11);
+        this.Panel(559,12,69,20); this.Text("Esc   暂停",593,22,11);
         if(g.mode<=1) { this.Panel(483,12,70,20); this.Text(key[11]+"   地图",518,22,11); }
         for(var i=0;i<4;i+=1) {
             var x=485+i*38; var id=g.selected; var button=key[6];
@@ -490,6 +499,15 @@ export class View {
                 if(p.z<g.z-28) { guide+=key[2]; }
                 if(p.y<g.y-32) { guide+="  上层"; }
                 if(p.y>g.y+32) { guide+="  下层"; }
+            } else {
+                var closest=math.Max(1,g.room.width);
+                for(var j=0;j<g.room.mobs.Length;j+=1) {
+                    var foe=g.room.mobs[j]; var dx=foe.x-g.x;
+                    if(foe.hp<=0 || math.Abs(dx)>=closest) { continue; }
+                    closest=math.Abs(dx); guide="";
+                    if(dx>90) { guide=key[1]+"  右"; }
+                    if(dx< -90) { guide=key[0]+"  左"; }
+                }
             }
             var time=g.remaining; if(time==0) { time=g.room.duration; }
             var tint=this.blue; if(time<=300) { tint=core.Color(1,0.38,0.35); }
@@ -499,7 +517,18 @@ export class View {
             if(time>0) { this.Text(text.FormatInt(math.Ceil(time/60))+" s",397,25,13,tint); }
             if(g.room.duration>0) { this.Box(224,37,192*time/g.room.duration,2.5,tint); }
         } else if(g.banner>0) {
-            this.Panel(251,14,138,25); this.Text("·     "+g.room.name+"     ·",320,26,14,this.gold);
+            if(g.room.markers.Length==0) {
+                this.Panel(251,14,138,25); this.Text("·     "+g.room.name+"     ·",320,26,14,this.gold);
+            } else {
+                var label=g.room.name;
+                if(g.section>0) { label+="  ·  "+g.room.names[g.section]; }
+                this.Panel(215,12,210,35); this.Text(label,320,25,13,this.gold);
+                var step=158/g.room.names.Length;
+                for(var j=0;j<g.room.names.Length;j+=1) {
+                    var color=this.dim; if(j==g.section) { color=this.gold; }
+                    this.Box(243+j*step,38,step-4,1.8,color);
+                }
+            }
         }
         var hint="";
         if(g.hidden) { hint=key[6]+"   离开纸箱"; }
@@ -625,6 +654,19 @@ export class View {
             this.Menu(o);
         }
     }
+    def PauseMenu(menu:title.Title) {
+        this.Box(0,0,640,360,core.Color(0.035,0.045,0.15,0.58));
+        this.Panel(204,96,232,168,true);
+        this.Text("暂  停",320,121,19,this.gold);
+        for(var i=0;i<3;i+=1) {
+            var y=152+i*32;
+            var col=this.cream;
+            if(i==menu.pauseRow) { col=this.gold; }
+            this.Panel(236,y-12,168,24,i==menu.pauseRow);
+            this.Text(menu.pauseLabels[i],320,y,13,col);
+        }
+        this.Text("W / S   选择      Enter   确认      Esc   继续",320,249,10,this.dim);
+    }
     def Confirm(menu:title.Title) {
         this.Box(0,0,640,360,core.Color(0.035,0.045,0.15,0.58));
         this.Panel(156,104,328,152,true);
@@ -742,6 +784,7 @@ export class View {
         this.Box(14,271,612,0.8,core.Color(0.82,0.74,0.54,0.61));
         var place=sel.name;
         if(sel.here) { place="当前位置  ·  "+place; }
+        if(sel.here && chart.zoom>0 && g.section>0) { place=r.name+"  ·  "+r.names[g.section]; }
         var info="";
         if(chart.zoom==0) {
             info="点击大关或放大，查看已到访的房间";
@@ -781,7 +824,7 @@ export class View {
             this.Text(o.labels[i],x+48,y,12,col); this.Text(o.Value(i),x+152,y,12,col);
         }
         this.Box(104,282,432,1,core.Color(0.52,0.58,0.78,0.52));
-        var msg="方向键   选择 / 修改      Enter   改键      Tab / Esc   返回";
+        var msg="方向键   选择 / 修改      Enter   改键      Esc   返回";
         if(o.error!="") { msg=o.error; }
         this.Text(msg,320,301,11);
     }
@@ -825,7 +868,10 @@ export class View {
             try {
                 if(home) { this.TitleScreen(menu,o); }
                 else if(chartOpen) { this.MapScreen(g,menu.chart,o); }
-                else { this.Air(g); this.Hud(g,o); }
+                else {
+                    this.Air(g); this.Hud(g,o);
+                    if(menu!=null && menu.paused && !o.menu && menu.dialog==0) { this.PauseMenu(menu); }
+                }
                 if(menu!=null && menu.dialog!=0) { this.Confirm(menu); }
             } finally { device.EndPass(); }
             // Composite RGB once. UI blending also writes coverage into the surface alpha channel.

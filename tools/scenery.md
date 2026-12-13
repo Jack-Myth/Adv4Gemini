@@ -1,23 +1,23 @@
-## assets/sun.png · built-in imagegen
+## assets/sun.jxl · built-in imagegen
 
 A cinematic panoramic very wide 2:1 landscape pixel art background plate for an original high-budget HD-2D side scrolling JRPG. Distant fairytale astronomical city of delicate steep roofs and pale slender spires with many tiny warm glowing windows and a prominent brass ring orrery on a great clocktower at 42 percent across. The city is built on cliffs high over a misty turquoise alpine fjord, waterfalls and distant bridges. Last golden hour, rich radiant apricot sunlight and peach wisps breaking through massive teal and lavender clouds on the right, receding blue pine mountains and a few floating fragments of rock. Beautiful layers of glowing atmospheric perspective. Lower third entirely distant mist and lake reflections. Full bleed scenery, no near ground, no framing, no foreground, no people, no characters, no platforms, no text, no borders, no UI. Luminous, detailed hand placed pixel clusters like exquisite 640x320 pixel art, strong silhouettes, depth of field. A sense of wonder and immense height.
 
-## assets/moon.png · built-in imagegen
+## assets/moon.jxl · built-in imagegen
 
 A panoramic very wide 2:1 distant background plate, exquisite detailed pixel art for an original cinematic HD-2D side scrolling JRPG. A fantastical sunken gothic astronomical cathedral in ruins under a huge starry night sky. Delicate tracery, enormous broken stone arches with ivy, a brilliant round glowing stained glass rose window in sapphire turquoise and warm golden stars on the left, a crescent moon above distant violet mountains on the right, floating lantern lights, shafts of blue moonlight and drifting mist. Reflected on still lake in the lower third. Deep blue, periwinkle, amethyst and little contrasting amber lights. Beautiful layers of luminous atmospheric depth, dreamlike, intricate hand placed pixel clusters at 640x320 pixel art resolution. Full bleed scenery only, no characters, no foreground, no nearby ground, no platforms, no lettering, no text, no borders, no UI.
 
-## sakura.png
+## sakura.jxl
 
 A panoramic very wide 2:1 distant background plate, exquisite detailed pixel art for an original cinematic HD-2D side scrolling JRPG. A sunlit mountain valley of pink cherry blossom trees rising from a pool of clouds in morning light, elegant red pagodas with dark tiled roofs on cliffs, long vermilion arched bridge between islands of peach blossom, many cascading waterfalls. Luminous pale aqua sky, warm rose sunlight, petals. Beautiful layers of luminous atmospheric depth, dreamlike, intricate hand placed pixel clusters at 640x320 pixel art resolution. Bright, joyful and adventurous. Lower third is entirely distant haze and reflections. Full bleed scenery only, no characters, no foreground, no nearby ground, no platforms, no lettering, no text, no borders, no UI.
 
-## tide.png
+## tide.jxl
 
 A panoramic very wide 2:1 distant background plate, exquisite detailed pixel art for an original cinematic HD-2D side scrolling JRPG. Brilliant daytime turquoise sea and a hillside whitewashed Greek harbor town on the cliffs, cobalt domes, warm tiled roofs, giant nautilus shells, graceful tall sailing ships with striped sails and a magnificent white lighthouse in sunlight. Puffy clouds, coral reefs beneath cyan water. Beautiful layers of luminous atmospheric depth, dreamlike, intricate hand placed pixel clusters at 640x320 pixel art resolution. Bright, joyful and adventurous. Lower third is entirely distant haze and reflections. Full bleed scenery only, no characters, no foreground, no nearby ground, no platforms, no lettering, no text, no borders, no UI.
 
-## frost.png
+## frost.jxl
 
 A panoramic very wide 2:1 distant background plate, exquisite detailed pixel art for an original cinematic HD-2D side scrolling JRPG. A radiant ice palace on a snowy mountain, fantastical crystalline spires sparkling in sunlight, drifting snow, pale warm pink sunrise behind majestic glaciers, a turquoise aurora dancing overhead, luminous teal pine forests in snow and a mirror lake. Beautiful layers of luminous atmospheric depth, dreamlike, intricate hand placed pixel clusters at 640x320 pixel art resolution. Bright, joyful and adventurous. Lower third is entirely distant haze and reflections. Full bleed scenery only, no characters, no foreground, no nearby ground, no platforms, no lettering, no text, no borders, no UI.
 
-## forge.png
+## forge.jxl
 
 A panoramic very wide 2:1 distant background plate, exquisite detailed pixel art for an original cinematic HD-2D side scrolling JRPG. A brilliant skyborne foundry-city of copper gears and giant clockwork rings and polished brass domes, many airborne baroque airships with crimson fabrics, floating islands and dramatic lava waterfalls, above a glowing sea of cloud in radiant tangerine sunset. Beautiful layers of luminous atmospheric depth, dreamlike, intricate hand placed pixel clusters at 640x320 pixel art resolution. Bright, joyful and adventurous. Lower third is entirely distant haze and reflections. Full bleed scenery only, no characters, no foreground, no nearby ground, no platforms, no lettering, no text, no borders, no UI.

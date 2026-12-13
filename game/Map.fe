@@ -33,6 +33,7 @@ export class Exit {
 export class Room {
     var branch= -1;
     var task=""; var duration=0; var prize=-1;
+    var markers:Array<number> = []; var names:Array<string> = [];
     var targets:Array<Actor> = [];
     var region=-1; var gridX=0; var gridY=0;
     var tower=false; var top=268;
@@ -46,6 +47,13 @@ export class Room {
     var devices:Array<Actor> = [];
     var tip=""; var skyIndex=0;
     var goal=-1; var goalY=0; var lock="";
+    def Section(x:number,y:number) {
+        var at=x;
+        if(this.tower) { at=268-y; }
+        var n=0;
+        while(n<this.markers.Length && at>=this.markers[n]) { n+=1; }
+        return n;
+    }
     def Surface(x:number,y:number): Ledge {
         for(var i=0;i<this.floor.Length;i+=1) {
             var p=this.floor[i];
@@ -75,6 +83,16 @@ export class Room {
             if(p.farZ>=p.nearZ || p.farZ< -120 || p.nearZ>120) { throw Error("Platform depth: "+this.id); }
             this.top=math.Min(this.top,p.y);
             this.floor.Add(p);
+        }
+        this.names.Add(this.name);
+        rows=json.GetOrDefault(d,"sections",[]) as Array;
+        var previous=0; var span=this.width;
+        if(this.tower) { span=268-this.top; }
+        for(var i=0;i<rows.Length;i+=1) {
+            var a=rows[i] as Array; var at=a[0] as number;
+            if(this.tower) { at=268-at; }
+            if(at<=previous || at>span) { throw Error("Invalid section boundary: "+this.id); }
+            this.markers.Add(at); this.names.Add(a[1] as string); previous=at;
         }
         rows=d.chairs as Array;
         for(var i=0;i<rows.Length;i+=1) {
@@ -194,9 +212,27 @@ export class Atlas {
     }
     def Atlas(path:string) {
         var root=json.Parse(stdio.IO.ReadAllText(path)) as object;
-        var data=root.rooms as Array;
         var start=root.start as Array;
         this.start=start[0] as string; this.x=start[1] as number; this.y=start[2] as number;
+        // Opening a chapter directly uses its spawn but still loads cross-chapter exits.
+        var manifest=json.GetOrDefault(root,"world","") as string;
+        if(manifest!="") {
+            path=stdio.Paths.Join(stdio.Paths.Parent(path),manifest);
+            root=json.Parse(stdio.IO.ReadAllText(path)) as object;
+        }
+        // A file may also be a standalone map with inline rooms and regions.
+        var data=json.GetOrDefault(root,"rooms",[]) as Array;
+        var regions=json.GetOrDefault(root,"regions",[]) as Array;
+        var levels=json.GetOrDefault(root,"levels",[]) as Array;
+        for(var i=0;i<levels.Length;i+=1) {
+            var file=stdio.Paths.Join(stdio.Paths.Parent(path),levels[i] as string);
+            try {
+                var level=json.Parse(stdio.IO.ReadAllText(file)) as object;
+                regions.Add(level.region as Array);
+                var rows=level.rooms as Array;
+                for(var j=0;j<rows.Length;j+=1) { data.Add(rows[j]); }
+            } catch(err) { throw Error("Level "+file+": "+err.message); }
+        }
         var foes: Array<string> = [""];
         var loot: Array<string> = [];
         var c=catalog.Catalog();
@@ -213,7 +249,7 @@ export class Atlas {
                 loot.Add(r.drops[j].id);
             }
         }
-        this.Layout(json.GetOrDefault(root,"regions",[]) as Array);
+        this.Layout(regions);
         this.Find(this.start).Surface(this.x,this.y);
         for(var i=0;i<this.rooms.Length;i+=1) {
             var r=this.rooms[i];

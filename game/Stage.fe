@@ -24,16 +24,16 @@ export class Stage {
         this.app=app;
         this.pitch=math.Radians(28); this.sn=math.Sin(this.pitch); this.cs=math.Cos(this.pitch);
         this.camera=rk.PerspectiveCamera(360*math.Atan2(180,this.distance)/math.Pi,1,4000);
-        this.sun=app.Assets.LoadTexture("sun.png");
+        this.sun=app.Assets.LoadTexture("sun.jxl");
         this.scenery.Add(this.sun);
         var skies:Array<string> = ["moon","sakura","tide","frost","forge"];
-        for(var i=0;i<skies.Length;i+=1) { this.scenery.Add(app.Assets.LoadTexture(skies[i]+".png")); }
+        for(var i=0;i<skies.Length;i+=1) { this.scenery.Add(app.Assets.LoadTexture(skies[i]+".jxl")); }
         var files:Array<string> = ["sun","road","wall","hedge","tree","grass"];
         for(var i=0;i<files.Length;i+=1) {
             var mat=app.Assets.LoadFragment("Stage.hlsl");
             if(i==0) { mat.Map=this.sun; }
             else {
-                mat.Map=render.Texture.CreateFromImage(app.Device,render.Image.Load(app.Assets.Resolve(files[i]+".png")),{MagFilter:"point"});
+                mat.Map=render.Texture.CreateFromImage(app.Device,render.Image.Load(app.Assets.Resolve(files[i]+".jxl")),{MagFilter:"point"});
             }
             this.layers.Add(mat);
         }
@@ -107,10 +107,13 @@ export class Stage {
         this.camera.Position=math.Vec3.Create(cam+320,lift+this.distance*this.sn,this.distance*this.cs);
         this.camera.Target=math.Vec3.Create(cam+320,lift,0);
         this.backdrop.Position=math.Vec3.Create(cam+320,lift-2*this.distance*this.sn,-2*this.distance*this.cs);
+        var pan=r.pan+cam*0.00039; var climb=1;
+        if(r.width>1600) {
+            pan=r.pan*0.36+0.64*math.Clamp(cam/(r.width-640),0,1);
+        }
+        if(r.tower) { climb=math.Min(1,lift/math.Max(950,268-r.top)); }
         for(var i=0;i<this.layers.Length;i+=1) {
-            this.layers[i].SetVec4("u_stage",i,r.skyIndex,t,r.pan+cam*0.00039);
-            var climb=1;
-            if(r.tower) { climb=math.Min(1,lift/950); }
+            this.layers[i].SetVec4("u_stage",i,r.skyIndex,t,pan);
             this.layers[i].SetVec4("u_climb",climb);
         }
         this.world.Begin(this.scene,r,cam);

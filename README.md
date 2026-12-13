@@ -10,9 +10,13 @@ Windows x64，Direct3D 11。双击 [dist/Gemini.exe](dist/Gemini.exe) 打开主�
 
 当前存档主版本为 **5**。旧主版本、未来主版本和缺少版本号的进度均不能读取。只有确认开始新游戏才会备份并替换原进度，键位和画面设置单独保留。
 
-七个大关共有 85 个房间，包含 14 个纵向房间、12 场首领战、31 张长椅和 164 处机关。晴风栈道出生点右边带羽毛徽记的星门通往听风庭院，按 F 进入。继续往右走到地图尽头可进入主路风铃钟塔。塔内镜头会跟随高度，塔顶靠近星门按 F 通行。
+七个大关共有 85 个房间，包含 59 个横向房间、14 个纵向房间和 12 场首领战，设有 31 张长椅和 409 处机关。横向房间的宽度和纵向房间的攀登高度都扩展到原来的三倍，首领场地保留原尺寸。
 
-想先体验攀登，可双击 [PlayTower.cmd](PlayTower.cmd)。第一次直接从风铃钟塔底部开始，之后沿用独立的 `.work/tower.json.save.json`，不会改动正式进度。这个启动器从当前 world.json 生成地图副本，不需要重新打包。
+晴风栈道出生点右边带羽毛徽记的星门通往听风庭院，按 F 进入。继续往右穿过溪畔花径、钟塔引桥，抵达主路风铃钟塔。进入新路段时顶部显示地名，金色短线标出当前路段。塔内镜头会跟随高度，塔顶靠近星门按 F 通行。
+
+[溪畔花径](shots/sunrise-hills.png) · [钟塔引桥](shots/sunrise-bridge.png) · [星门之巅](shots/apex-upper.png)
+
+想先体验攀登，可双击 [PlayTower.cmd](PlayTower.cmd)。第一次直接从风铃钟塔底部开始，之后沿用独立的 `.work/tower.json.save.json`，不会改动正式进度。这个启动器直接引用磁盘上的关卡文件，不需要重新打包。
 
 右侧小地图的红点表示角色，金色短线是当前层，青色短线是下一层，四角星是长椅。下一层在远处或近处时，跟着落点提示按 W 或 S。按住 S 再按 K，或同时按 S + K，都能向镜头方向跳跃。攀登时错过落脚点并跌落超过 356 个高度单位，会被送回最近站稳的悬台。从塔顶进入时切换为下行引导，允许连续下降。
 
@@ -35,6 +39,8 @@ Windows x64，Direct3D 11。双击 [dist/Gemini.exe](dist/Gemini.exe) 打开主�
 | 坐下后 I | 打开星之徽记。W / S 选择，J 装备或卸下，K 返回 |
 | Tab | 暂停并调整设置。方向键选择、切换选项，Enter 开始改键，Tab 取消改键或关闭。冲突键位自动交换 |
 | Esc | 游戏中打开返回主界面的确认框，未存档进度会丢失。设置或确认框内按 Esc 返回，主界面按 Esc 选中退出 |
+
+在 Tab 设置中选择“游戏帧率上限”，左右切换 30、60、90、120、144、165 或 240 FPS，默认 120。主菜单上限为 60 FPS，失焦或最小化时为 15 FPS。垂直同步仍然开启，实际帧率还受显示器刷新率和渲染耗时影响。游戏逻辑独立按每秒 60 步运行。
 
 ### 探索地图
 
@@ -90,7 +96,7 @@ Windows x64，Direct3D 11。双击 [dist/Gemini.exe](dist/Gemini.exe) 打开主�
 | 白帆港 | 珠贝市场高台通珊瑚浅滩，经绯帆瞭望台挑战金钳，解锁沉船宝库。另一条路经逐浪桅楼，两线在潮音灯塔相会 |
 | 雪线渡口 | 镜湖分水岭高台通往雪鸮藏书馆和琥珀星盘。主路经过白夜峡谷和极光冰瀑，在霜枝回廊汇合 |
 | 赤铜空港 | 齿轮中枢可走蒸汽管道拿密库里的结晶，或沿锻造街登日轮升降井。击败巨像后乘逐日飞艇前进 |
-| 天顶星廊 | 通过逆转星轨，登二十层通天星阶，进入双曜门廊。击败双曜后前往天光尽头的金色星门。上层另有捷径返回晨星之门 |
+| 天顶星廊 | 通过逆转星轨，登上共 58 层的通天星阶，进入双曜门廊。击败双曜后前往天光尽头的金色星门。上层另有捷径返回晨星之门 |
 
 ![千樱神使](shots/fox.png)
 
@@ -104,20 +110,28 @@ Windows x64，Direct3D 11。双击 [dist/Gemini.exe](dist/Gemini.exe) 打开主�
 
 ## 地图与开发
 
-双击 [PlayMap.cmd](PlayMap.cmd) 加载磁盘上的 [assets/world.json](assets/world.json)，也可把一份地图 JSON 拖到启动器上。退出重开即可读入更改。外部地图在原文件旁生成单独的 `.save.json`。详见 [地图格式](MAP.md)。
+双击 [PlayMap.cmd](PlayMap.cmd) 加载磁盘上的 [世界清单](assets/world.json)。七个大关各自在 [assets/levels](assets/levels) 下保存房间、关内地图布局、机关、敌人和出口。也可以把任意一份大关 JSON 拖到启动器上，从对应区域开始试跑，跨区连接仍然有效。退出重开即可读入更改。外部地图在原文件旁生成单独的 `.save.json`。详见 [地图格式](MAP.md)。
 
 游戏入口是 Main.fe。game/Title.fe 管理主菜单和存档切换，Map.fe 读取并校验地图，World.fe 按每秒 60 步更新玩法，Stage.fe 负责 28° 俯视透视场景，View.fe 投影像素角色并绘制界面，Settings.fe 和 Music.fe 处理设置与音频。src/ 和 fw/ 分别为项目内复制的 RenderKit.fe 和 FeatherWidgets 源码。项目内的 RenderKit 增加了可选的 ExitOnEscape 开关，未修改上游库。
 
-在本机项目目录运行以下 PowerShell 命令。build.ps1 接受 -Feather 发行目录和 -Pack 打包程序路径。
+在本机项目目录运行以下 PowerShell 命令。源码运行和打包需要支持 JPEG XL 的 `render`、支持 `audio.Sound.Loop` 的音频模块及配套声明，独立版已内置。七首背景音乐由 SDL 音频线程循环，音效保持单次播放。`game/Pacing.fe` 用单调时钟和 `time.SleepUntil` 等待帧截止时间并处理 VM 空闲事件。
 
 ```powershell
 $fe = '..\..\ProjectFeather\dist\release\feather.exe'
 & $fe run Main.fe
 & $fe run Tests.fe
+& $fe run MusicTests.fe
 & $fe run Main.fe smoke
 & $fe run Main.fe capture shots
-.\build.ps1
+.\build.ps1     # 使用无损原图构建 EXE
+.\package.ps1   # 发布构建，生成 EXE 和 ZIP，可单独运行
 ```
+
+两个脚本都接受 `-Feather` 发行目录和 `-Pack` 打包程序路径。`assets` 中的 JXL 原图均为无损编码。运行 `tools/art.py` 重绘精灵和纹理时也通过 FFmpeg 以 `-distance 0` 输出 JXL。文档截图仍使用 PNG。
+
+发布时运行 [package.ps1](package.ps1)，需要带 libjxl 编码器的 FFmpeg。可用 `-FFmpeg 'D:\路径\ffmpeg.exe'` 指定程序。脚本将 `assets` 复制到 `tmp_assets`，排除地图测试存档，递归重编码 JXL，默认使用视觉无损参数 `-Distance 1.0 -Effort 8`。若重编码后体积没有减小，就保留较小的无损副本。脚本随后调用 `build.ps1`，通过 FeatherPack 的 `tmp_assets>assets` 映射装入游戏，沿用项目中的着色器映射，并更新 `dist/Gemini.exe` 和 `dist/Gemini-Windows-x64.zip`。临时目录在构建结束后清理，若启动前已存在同名目录则停止，避免覆盖已有文件。
+
+MusicTests.fe 将场景曲和首领曲跳转到末尾附近，检查自然播完后的循环、切歌、静音和音效单次播放。测试使用隐藏窗口，不读写玩家存档。
 
 构建脚本运行 Tests.fe、ClimbTests.fe 和 ExpansionTests.fe，使用临时存档。ClimbTests.fe 逐段验证纵向关卡的跳距，禁用敌人和额外技能。另可运行 DepthTests.fe 检查人物遮挡和悬台投影。smoke 隐藏窗口测试 100 帧并检查音频，capture 在指定文件夹输出固定场景。两者都不读写玩家存档。运行时直接使用 assets 下的素材，无须安装 Python。tools/art.py 用 Pillow 绘制像素精灵和纹理，tools/music.py 用 NumPy 合成七首曲子及八个音效，再用 FFmpeg 转为 Opus。[六幅远景的生成说明和完整提示词](tools/scenery.md)。
 

@@ -62,14 +62,17 @@ export class World {
     var trialBag:Array<number> = []; var trialPick=0; var trialShield=0;
     def StartTrial() {
         this.arenas.SetLength(0);
+        var bonus:Array<string> = [];
         for(var i=0;i<this.atlas.rooms.Length;i+=1) {
             var r=this.atlas.rooms[i];
             if(r.mobs.Length==1 && r.mobs[0].boss && this.defeated.Contains(r.mobs[0].id) &&
                 r.floor.Length==1 && r.floor[0].x==0 && r.floor[0].end==r.width &&
                 r.seats.Length==0 && r.drops.Length==0 && r.goal<0 && !r.tower) {
-                this.arenas.Add(r.id);
+                if(r.task=="hunt") { bonus.Add(r.id); }
+                else { this.arenas.Add(r.id); }
             }
         }
+        for(var i=0;i<bonus.Length;i+=1) { this.arenas.Add(bonus[i]); }
         if(this.arenas.Length==0) { this.Note("击败第一位首领后开放连战"); return; }
         this.trialBag.SetLength(0);
         for(var i=0;i<this.bag.Length;i+=1) { this.trialBag.Add(this.bag[i]); }
@@ -115,7 +118,7 @@ export class World {
         this.lift+=(target-this.lift)*0.18;
     }
 
-    var fade=0; var banner=145;
+    var fade=0; var banner=145; var section=0;
     def Enter(id:string,at:number,h:number) {
         this.room=this.atlas.Find(id);
         this.entryX=at; this.entryY=h; this.remaining=0; this.progress=0;
@@ -131,6 +134,7 @@ export class World {
         if(!this.visited.Contains(id)) { this.visited.Add(id); }
         this.airJump=true; this.slow=0; this.grace=5;
         this.x=at; this.y=h; this.vy=0; this.grounded=true;
+        this.section=this.room.Section(at,h);
         this.TrackHeight(true); this.MarkHeight();
         this.z=0; this.respawnZ=0; this.respawn=at; this.respawnY=h;
         this.fade=16; this.banner=115; this.attack=0; this.recoil=0;
@@ -244,7 +248,7 @@ export class World {
         }
         var seat=d.room as string;
         var x=d.x as number; var y=d.y as number;
-        this.atlas.Find(seat).Surface(x,y);
+        var savedRoom=this.atlas.Find(seat);
         var b: Array<number> = []; var s: Array<number> = [];
         var learned: Array<number> = []; var killed: Array<string> = [];
         var a=d.magic as Array;
@@ -273,8 +277,13 @@ export class World {
             var id=a[i] as string; var ix=(d.spots as Array)[i] as number;
             if(this.atlas.ids.Contains(id) && ix>=0 && ix<this.atlas.Find(id).seats.Length) {
                 this.stops.Add(id); this.spots.Add(ix);
+                // The seat index stays stable when a room's far end moves.
+                if(id==seat && savedRoom.seats.Length==1) {
+                    x=savedRoom.seats[ix].x; y=savedRoom.seats[ix].y;
+                }
             }
         }
+        savedRoom.Surface(x,y);
         a=d.completed as Array;
         for(var i=0;i<a.Length;i+=1) { this.completed.Add(a[i] as string); }
         a=d.owned as Array;
@@ -307,10 +316,12 @@ export class World {
         this.effects.SetLength(0); this.attack=0; this.recoil=0; this.hold=0; this.wheel=false;
         this.hidden=false; this.petals=0; this.halo=0; this.timeout=0;
         for(var j=0;j<this.atlas.rooms.Length;j+=1) {
-            var list=this.atlas.rooms[j].mobs;
+            var r=this.atlas.rooms[j];
+            var list=r.mobs;
+            var cleared=this.completed.Contains(r.id);
             for(var i=0;i<list.Length;i+=1) {
-                var e=list[i]; e.x=e.home; e.z=e.startZ; e.clock=0; e.chill=0; e.hp=e.maxHp; e.flash=0;
-                if(this.defeated.Contains(e.id)) { e.hp=0; }
+                var e=list[i]; e.x=e.home; e.z=e.startZ; e.dir=-1; e.hit=-1; e.clock=0; e.chill=0; e.hp=e.maxHp; e.flash=0;
+                if(this.defeated.Contains(e.id) && (e.boss || e.reward>=0 || cleared)) { e.hp=0; }
             }
         }
     }
@@ -437,7 +448,7 @@ export class World {
         this.sounds.Add(4); this.hp-=1; this.inv=74; this.shake=8;
         this.recoil=8; this.streak=0;
         if(fromX>=this.x) { this.recoil=-8; }
-        if(this.hp<=0) { this.mode=3; this.delay=45; }
+        if(this.hp<=0) { this.mode=3; this.delay=45; this.hold=0; this.wheel=false; }
     }
     def Strike(e:map.Actor,damage:number,normal:bool) {
         if(e.hp<=0) { return; }
@@ -466,9 +477,9 @@ export class World {
             }
             // A hunt commits all defeated IDs together, never a partial attempt.
             if(this.room.task=="hunt" && this.Active()) { return; }
-            this.defeated.Add(e.id);
             this.coins+=2;
             if(e.boss || e.reward>=0) {
+                if(!this.defeated.Contains(e.id)) { this.defeated.Add(e.id); }
                 this.coins+=13;
                 this.shake=17; this.mp=this.mpMax; this.inv=90; this.sounds.Add(6);
                 if(e.reward>=0 && !this.learned.Contains(e.reward)) {
@@ -576,52 +587,57 @@ export class World {
                 if(this.selected<0) { this.Cycle(1); }
                 if(k.tap[0]) { this.Cycle(-1); }
                 if(k.tap[1]) { this.Cycle(1); }
-                return;
             }
         } else if(this.hold>0) {
             if(!this.wheel) { this.Use(); }
             this.hold=0; this.wheel=false;
             if(this.hidden) { return; }
         }
-        var portal=this.Door();
-        if(k.tap[10] && portal>=0) { this.Travel(portal); return; }
-        var seat=this.Chair();
-        if(k.tap[10] && seat>=0) {
-            this.mode=1; this.checkpoint=this.room.id; this.hp=this.hpMax; this.mp=this.mpMax; this.x=this.room.seats[seat].x;
-            this.z=0; this.sx=this.x; this.sy=this.y;
-            this.Remember(seat);
-            this.attack=0; this.recoil=0; this.sounds.Add(6); this.timeout=0; this.Save(); return;
-        }
-        var dx=0;
-        if(k.held[0]) { dx-=1; }
-        if(k.held[1]) { dx+=1; }
-        var dz=0;
-        if(k.held[2]) { dz-=1; }
-        if(k.held[3]) { dz+=1; }
-        this.moving=dx!=0 || dz!=0; this.away=dz<0 && dx==0;
-        if(dx!=0 && dz!=0) { dz*=0.7071; }
-        var speed=1;
+        var dx=0; var speed=1;
         if(this.equipped.Contains(4)) { this.slow=0; }
         if(this.slow>0) { this.slow-=1; speed=0.6; }
-        this.z=math.Clamp(this.z+dz*2.85*speed,-90,90);
-        if(dx!=0 && this.attack<=6) { this.dir=dx; }
-        if(k.tap[5]) { this.buffer=7; }
-        if(this.grounded) { this.grace=6; this.airJump=true; }
-        else if(this.grace>0) { this.grace-=1; }
-        if(this.buffer>0 && this.grace>0) {
-            this.buffer=0; this.grace=0; this.grounded=false;
-            this.vy=-9.25;
-            if(this.Spring()) { this.vy=-12.8; this.Fx(this.x,this.y,5,21); }
-            this.sounds.Add(0);
-        }
-        else if(this.wings && this.airJump && k.tap[5]) {
-            this.buffer=0; this.airJump=false; this.vy=-8.35;
-            this.Fx(this.x,this.y,5,22); this.sounds.Add(0);
-        }
-        if(this.buffer>0) { this.buffer-=1; }
-        for(var i=0;i<3;i+=1) { if(k.tap[7+i]) { this.Attack(this.slots[i]); } }
-        if((k.tap[4] || k.held[4]) && this.attack<=0) {
-            this.attack=18; this.action=0; this.serial+=1; this.chain=1-this.chain; this.sounds.Add(1);
+        if(this.wheel) {
+            this.moving=false; this.away=false;
+            if(this.grounded) { this.grace=6; this.airJump=true; }
+            else if(this.grace>0) { this.grace-=1; }
+            if(this.buffer>0) { this.buffer-=1; }
+        } else {
+            var portal=this.Door();
+            if(k.tap[10] && portal>=0) { this.Travel(portal); return; }
+            var seat=this.Chair();
+            if(k.tap[10] && seat>=0) {
+                this.mode=1; this.checkpoint=this.room.id; this.hp=this.hpMax; this.mp=this.mpMax; this.x=this.room.seats[seat].x;
+                this.z=0; this.sx=this.x; this.sy=this.y;
+                this.Remember(seat);
+                this.attack=0; this.recoil=0; this.sounds.Add(6); this.timeout=0; this.Save(); return;
+            }
+            if(k.held[0]) { dx-=1; }
+            if(k.held[1]) { dx+=1; }
+        var dz=0;
+            if(k.held[2]) { dz-=1; }
+            if(k.held[3]) { dz+=1; }
+            this.moving=dx!=0 || dz!=0; this.away=dz<0 && dx==0;
+            if(dx!=0 && dz!=0) { dz*=0.7071; }
+            this.z=math.Clamp(this.z+dz*2.85*speed,-90,90);
+            if(dx!=0 && this.attack<=6) { this.dir=dx; }
+            if(k.tap[5]) { this.buffer=7; }
+            if(this.grounded) { this.grace=6; this.airJump=true; }
+            else if(this.grace>0) { this.grace-=1; }
+            if(this.buffer>0 && this.grace>0) {
+                this.buffer=0; this.grace=0; this.grounded=false;
+                this.vy=-9.25;
+                if(this.Spring()) { this.vy=-12.8; this.Fx(this.x,this.y,5,21); }
+                this.sounds.Add(0);
+            }
+            else if(this.wings && this.airJump && k.tap[5]) {
+                this.buffer=0; this.airJump=false; this.vy=-8.35;
+                this.Fx(this.x,this.y,5,22); this.sounds.Add(0);
+            }
+            if(this.buffer>0) { this.buffer-=1; }
+            for(var i=0;i<3;i+=1) { if(k.tap[7+i]) { this.Attack(this.slots[i]); } }
+            if((k.tap[4] || k.held[4]) && this.attack<=0) {
+                this.attack=18; this.action=0; this.serial+=1; this.chain=1-this.chain; this.sounds.Add(1);
+            }
         }
         if(this.attack>0 && this.action==1) {
             this.x+=this.dir*8.6; this.vy=0;
@@ -977,13 +993,12 @@ export class World {
             if(k.tap[5] || k.tap[4]) { this.mode=0; }
             return;
         }
-        if(this.wheel && k.held[6]) {
-            if(k.tap[0]) { this.Cycle(-1); }
-            if(k.tap[1]) { this.Cycle(1); }
-            return;
-        }
         this.Player(k);
+        if(this.grounded && this.room.markers.Length>0) {
+            var part=this.room.Section(this.x,this.y);
+            if(part!=this.section) { this.section=part; this.banner=106; }
+        }
         this.TrackHeight(false);
-        if(this.fade==0 && !this.wheel && this.mode==0) { this.Auras(); this.Enemies(); this.Projectiles(); this.Challenge(); }
+        if(this.fade==0 && this.mode==0) { this.Auras(); this.Enemies(); this.Projectiles(); this.Challenge(); }
     }
 }

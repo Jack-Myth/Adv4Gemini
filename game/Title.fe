@@ -9,15 +9,17 @@ export class Title {
     var chart=maps.Chart();
     var game:w.World;
     var level=""; var path="";
-    var active=true; var quit=false; var row=0; var clock=0;
+    var active=true; var paused=false; var quit=false; var row=0; var pauseRow=0; var clock=0;
     var dialog=0; // 1 replace save, 2 leave current session
     var accept=false; var message=""; var unreadable=false;
     var labels:Array<string> = [];
+    var pauseLabels:Array<string> = [];
     def Title(game:w.World,level:string) {
         this.game=game; this.level=level; this.path=game.savePath;
         this.unreadable=!game.saved && this.HasFile();
         if(game.incompatible) { this.message="存档版本不兼容，请开始新游戏"; }
         this.labels=["新游戏","读档","设置","退出"];
+        this.pauseLabels=["继续","设置","返回主菜单"];
         if(game.saved) { this.row=1; }
     }
     def HasFile() { return this.path!="" && stdio.IO.Exists(this.path); }
@@ -49,9 +51,15 @@ export class Title {
             else {
                 this.game=w.World(this.path,this.level);
                 this.unreadable=!this.game.saved && this.HasFile();
-                this.active=true; this.row=0;
+                this.paused=false; this.active=true; this.row=0;
                 if(this.game.saved) { this.row=1; }
             }
+            return;
+        }
+        if(!this.active && this.paused) {
+            if(this.pauseRow==0) { this.paused=false; }
+            else if(this.pauseRow==1) { o.row=0; o.menu=true; }
+            else { this.dialog=2; this.accept=false; }
             return;
         }
         if(this.row==0) {
@@ -77,15 +85,13 @@ export class Title {
             else { o.Input(key,down,k); }
             return;
         }
-        if(!this.active && this.dialog==0) {
+        if(!this.active && !this.paused && this.dialog==0) {
             if(key==o.keys[11] && down && this.game.mode<=1) {
                 this.OpenMap(k); return;
             }
-            if(key=="Tab" && down) { this.game.hold=0; this.game.wheel=false; }
-            if(key=="Escape" && down) {
-                k.Clear(true); this.game.hold=0; this.game.wheel=false;
-                this.dialog=2; this.accept=false;
-            } else { o.Input(key,down,k); }
+            if(key=="Escape" && down) { this.OpenPause(k); return; }
+            if(key=="Tab") { return; }
+            o.Input(key,down,k);
             return;
         }
         if(!down) { return; }
@@ -97,12 +103,23 @@ export class Title {
             if(ok) { this.Choose(o); }
             return;
         }
+        if(!this.active && this.paused) {
+            if(key=="Escape" || key=="K") { this.paused=false; return; }
+            if(up || next) {
+                if(up) { this.pauseRow=(this.pauseRow+2)%3; } else { this.pauseRow=(this.pauseRow+1)%3; }
+            } else if(ok) { this.Choose(o); }
+            return;
+        }
         if(up || next) {
             this.message="";
             if(up) { this.row=(this.row+3)%4; } else { this.row=(this.row+1)%4; }
         } else if(ok) { this.Choose(o); }
         else if(key=="Tab") { this.row=2; this.Choose(o); }
         else if(key=="Escape") { this.row=3; this.message=""; }
+    }
+    def OpenPause(k:w.KeyState) {
+        k.Clear(true); this.game.hold=0; this.game.wheel=false;
+        this.paused=true; this.pauseRow=0;
     }
     def OpenMap(k:w.KeyState) {
         k.Clear(true); this.game.hold=0; this.game.wheel=false;
@@ -114,11 +131,18 @@ export class Title {
             if(click) { this.chart.Click(this.game,x,y); }
             return;
         }
-        if(!this.active && this.dialog==0 && click && k!=null && this.game.mode<=1 &&
-            x>=483 && x<=553 && y>=12 && y<=32) { this.OpenMap(k); return; }
+        if(!this.active && !this.paused && this.dialog==0 && click && k!=null) {
+            if(this.game.mode<=1 && x>=483 && x<=553 && y>=12 && y<=32) { this.OpenMap(k); return; }
+            if(x>=559 && x<=628 && y>=12 && y<=32) { this.OpenPause(k); return; }
+        }
         if(this.dialog!=0) {
             if(y<194 || y>222 || x<215 || x>425 || math.Abs(x-320)<6) { return; }
             this.accept=x>320;
+        } else if(!this.active && this.paused) {
+            if(x<236 || x>404 || y<140 || y>=236) { return; }
+            var ix=math.Floor((y-140)/32);
+            if(y-140-ix*32>24) { return; }
+            this.pauseRow=ix;
         } else {
             if(!this.active || x<53 || x>233 || y<139 || y>=275) { return; }
             var ix=math.Floor((y-139)/34);

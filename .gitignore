@@ -1,4 +1,5 @@
 .work/
+tmp_assets/
 *.save.json
 *.fbc
 __pycache__/

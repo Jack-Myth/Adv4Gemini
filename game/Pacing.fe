@@ -1,0 +1,19 @@
+import time;
+
+// Monotonic deadlines include the time spent updating, drawing and waiting
+// for VSync. The simulation keeps its independent 60 Hz fixed step.
+export class FramePacer {
+    var rate=0; var deadline=0;
+    def Wait(start:number,limit:number,menu:bool,background:bool) {
+        var target=limit;
+        if(menu) { target=60; }
+        if(background) { target=15; }
+        var period=1.0/target;
+        if(target!=this.rate || start>=this.deadline+period) {
+            this.rate=target; this.deadline=start;
+        }
+        this.deadline+=period;
+        // Even an expired deadline dispatches an idle hook without sleeping.
+        time.SleepUntil(this.deadline);
+    }
+}

@@ -3,6 +3,7 @@ import w from "./game/World";
 import v from "./game/View";
 import settings from "./game/Settings";
 import music from "./game/Music";
+import pacing from "./game/Pacing";
 import title from "./game/Title";
 import math;
 import render;
@@ -20,7 +21,8 @@ def Capture(view:v.View,g:w.World,o:settings.Settings,output:string,menu:title.T
 
 def Preview(view:v.View,g:w.World,o:settings.Settings,dir:string) {
     stdio.IO.CreateDirectories(dir);
-    var menu=title.Title(g,"assets/world.json");
+    var level=view.app.Assets.Resolve("world.json");
+    var menu=title.Title(g,level);
     menu.clock=2.6;
     Capture(view,g,o,dir+"/title.png",menu);
     menu.dialog=1;
@@ -79,12 +81,22 @@ def Preview(view:v.View,g:w.World,o:settings.Settings,dir:string) {
     g.owned=[0,1,2,3,5]; g.equipped=[1,3]; g.mode=7; g.cursor=3;
     Capture(view,g,o,dir+"/sigils.png");
     g.mode=1; Capture(view,g,o,dir+"/bench.png");
-    g.mode=0; g.Enter("lagoon3",523,-208); g.fade=0; g.inv=0;
+    var entrance=g.atlas.Find("lagoon3").doors[0];
+    g.mode=0; g.Enter("lagoon3",entrance.x,entrance.y); g.fade=0; g.inv=0;
     Capture(view,g,o,dir+"/vault-descent.png");
+    g.Enter("path",1449,203); g.z=32; g.inv=0; g.fade=0;
+    Capture(view,g,o,dir+"/sunrise-hills.png");
+    g.Enter("path",2870,268); g.z=50; g.inv=0; g.fade=0;
+    Capture(view,g,o,dir+"/sunrise-bridge.png");
+    var summit=g.atlas.Find("apex").floor;
+    var near=summit[summit.Length-4];
+    g.Enter("apex",(near.x+near.end)/2,near.y); g.z=(near.farZ+near.nearZ)/2;
+    g.inv=0; g.fade=0;
+    Capture(view,g,o,dir+"/apex-upper.png");
     g.mode=0; o.menu=true;
     Capture(view,g,o,dir+"/settings.png");
     // Independent fixture: simulate just the places visited along a route.
-    var journey=w.World(); var guide=title.Title(journey,"assets/world.json");
+    var journey=w.World("",level); var guide=title.Title(journey,level);
     guide.active=false; o.menu=false;
     guide.chart.Locate(journey);
     Capture(view,journey,o,dir+"/map-start.png",guide);
@@ -105,7 +117,9 @@ def Play(app:rk.Application,view:v.View,menu:title.Title,o:settings.Settings,m:m
     var lastX=app.PointerX; var lastY=app.PointerY;
     app.ExitOnEscape=false;
     if(o.screen) { app.Window.SetFullscreen(true); }
+    var pacer=pacing.FramePacer();
     while(app.Poll()) {
+        var frameStart=time.Monotonic();
         for(var i=0;i<app.Events.Length;i+=1) {
             var event=app.Events[i];
             if(event.Type==window.WindowEvent.Kind.FocusLost) {
@@ -159,7 +173,7 @@ def Play(app:rk.Application,view:v.View,menu:title.Title,o:settings.Settings,m:m
         var g=menu.game;
         if(focused && menu.active) { menu.clock+=app.DeltaTime; }
         if(focused && menu.chart.open) { menu.chart.clock+=app.DeltaTime; }
-        if(menu.active || menu.dialog!=0 || menu.chart.open || o.menu || !focused) { elapsed=0; }
+        if(menu.active || menu.paused || menu.dialog!=0 || menu.chart.open || o.menu || !focused) { elapsed=0; }
         else if(smoke) {
             focused=true; elapsed=1.0/60;
             if(frames==1) { o.Input("D",true,keys); }
@@ -176,7 +190,7 @@ def Play(app:rk.Application,view:v.View,menu:title.Title,o:settings.Settings,m:m
         }
         m.Update(g,o.sound && focused,menu.active);
         view.Draw(g,o,null,menu); frames+=1;
-        if(!focused || app.Window.GetMetrics().Minimized) { time.Sleep(0.05); }
+        pacer.Wait(frameStart,o.fps,menu.active,!focused || app.Window.GetMetrics().Minimized);
     }
     if(smoke) {
         if(frames!=100 || menu.active || !m.ready || m.active!=9 || menu.game.mp!=9) { throw Error("smoke failed"); }

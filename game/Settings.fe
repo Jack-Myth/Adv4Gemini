@@ -8,6 +8,7 @@ export class Settings {
     var keys:Array<string> = [];
     var sizes:Array<number> = [];
     var labels:Array<string> = [];
+    var rates:Array<number> = []; var fps=120; var keyStart=5;
     var res=2; var size=2; var screen=false; var sound=true;
     var menu=false; var row=0; var binding=false; var changed=false;
     var path=""; var error="";
@@ -16,7 +17,8 @@ export class Settings {
         this.path=path;
         this.Reset();
         this.sizes=[640,960,1280,1600,1920,2560];
-        this.labels=["渲染分辨率","窗口大小","全屏","音乐与音效","向左","向右","往远处走","往近处走","普通攻击","跳跃","使用道具","魔法一","魔法二","魔法三","交互 / 休息","地图","重置键位"];
+        this.rates=[30,60,90,120,144,165,240];
+        this.labels=["渲染分辨率","窗口大小","全屏","音乐与音效","游戏帧率上限","向左","向右","往远处走","往近处走","普通攻击","跳跃","使用道具","魔法一","魔法二","魔法三","交互 / 休息","地图","重置键位"];
         if(path!="" && stdio.IO.Exists(path)) {
             try {
                 var d=json.Parse(stdio.IO.ReadAllText(path)) as object;
@@ -38,13 +40,15 @@ export class Settings {
                     this.res=res; this.size=size;
                 }
                 this.screen=d.screen as bool; this.sound=d.sound as bool; this.keys=keys;
+                var fps=json.GetOrDefault(d,"fps",120) as number;
+                if(this.rates.Contains(fps)) { this.fps=fps; }
             } catch(err) { this.error="设置文件无效，已恢复默认"; }
         }
     }
     def Save() {
         if(this.path=="") { return; }
         try {
-            if(!stdio.IO.WriteAllText(this.path,json.Stringify({res:this.res,size:this.size,keys:this.keys,screen:this.screen,sound:this.sound},2))) { this.error="无法保存设置"; }
+            if(!stdio.IO.WriteAllText(this.path,json.Stringify({res:this.res,size:this.size,keys:this.keys,screen:this.screen,sound:this.sound,fps:this.fps},2))) { this.error="无法保存设置"; }
         } catch(err) { this.error="无法保存设置"; }
     }
     def SizeName(i:number) {
@@ -55,9 +59,10 @@ export class Settings {
         if(i==1) { return this.SizeName(this.size); }
         if(i==2) { if(this.screen) { return "开启"; } return "关闭"; }
         if(i==3) { if(this.sound) { return "开启"; } return "关闭"; }
+        if(i==4) { return text.FormatInt(this.fps)+" FPS"; }
         if(i==this.labels.Length-1) { return "Enter"; }
         if(i==this.row && this.binding) { return "请按键"; }
-        return this.keys[i-4];
+        return this.keys[i-this.keyStart];
     }
     def Input(key:string,down:bool,k:w.KeyState) {
         if(key=="Tab" && down) {
@@ -72,7 +77,7 @@ export class Settings {
         }
         if(!down) { return; }
         if(this.binding) {
-            var i=this.row-4; var old=this.keys.IndexOf(key);
+            var i=this.row-this.keyStart; var old=this.keys.IndexOf(key);
             if(old>=0) { this.keys[old]=this.keys[i]; }
             this.keys[i]=key; this.binding=false; this.Save(); return;
         }
@@ -87,6 +92,10 @@ export class Settings {
         else if(this.row==1) { this.size=(this.size+n+delta)%n; this.changed=true; }
         else if(this.row==2) { this.screen=!this.screen; this.changed=true; }
         else if(this.row==3) { this.sound=!this.sound; }
+        else if(this.row==4) {
+            var count=this.rates.Length;
+            this.fps=this.rates[(this.rates.IndexOf(this.fps)+delta+count)%count];
+        }
         else if(ok && this.row==rows-1) { this.Reset(); }
         else if(ok) { this.binding=true; }
         this.Save();

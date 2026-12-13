@@ -5,5 +5,5 @@
   "gui": true,
   "icon": "tools/Gemini.ico",
   "assets": ["assets","src/shaders>rk/shaders"],
-  "compress": "fast"
+  "compress": "best"
 }
