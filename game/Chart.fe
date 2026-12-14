@@ -8,7 +8,8 @@ import w from "./World";
 export class Point {
     var room:map.Room;
     var name=""; var region=0; var gx=0; var gy=0; var x=0; var y=0;
-    var count=1; var here=false; var seat=false; var boss=-1; var cleared=false;
+    var count=1; var here=false; var seat=false; var benches=0; var spots:Array<number> = [];
+    var boss=-1; var cleared=false;
     var neighbors=""; var exits=0;
     def Point(r:map.Room) {
         this.room=r; this.name=r.name; this.region=r.region;
@@ -22,7 +23,8 @@ export class Link {
     }
 }
 export class Chart {
-    var open=false; var zoom=1; var region=0; var focus=0; var current=0;
+    var open=false; var travel=false; var zoom=1; var region=0; var focus=0; var current=0;
+    var spotCursor=0; var feedback="";
     var points:Array<Point> = []; var links:Array<Link> = [];
     var scale=1; var width=86; var height=42; var clock=0;
     var explored=0; var heading=""; var sub="";
@@ -54,14 +56,19 @@ export class Chart {
             if(!g.visited.Contains(r.id)) { continue; }
             this.explored+=1;
             if(this.zoom>0 && r.region!=this.region) { continue; }
+            var roomSpots:Array<number> = [];
+            for(var s=0;s<g.stops.Length;s+=1) {
+                if(g.stops[s]==r.id) { roomSpots.Add(g.spots[s]); }
+            }
             var idx=this.Index(r);
             if(idx<0) {
                 var p=Point(r); idx=this.points.Length;
                 if(this.zoom==0) {
                     var zone=atlas.regions[r.region];
                     p.name=zone.name; p.gx=zone.x; p.gy=zone.y;
+                    p.benches=roomSpots.Length; p.seat=p.benches>0;
                 } else {
-                    p.seat=g.stops.Contains(r.id);
+                    p.spots=roomSpots; p.benches=roomSpots.Length; p.seat=p.benches>0;
                     if(r.task!="") { p.cleared=g.completed.Contains(r.id); }
                     for(var j=0;j<r.mobs.Length;j+=1) {
                         var e=r.mobs[j];
@@ -69,7 +76,13 @@ export class Chart {
                     }
                 }
                 this.points.Add(p);
-            } else { this.points[idx].count+=1; }
+            } else {
+                this.points[idx].count+=1;
+                if(this.zoom==0) {
+                    this.points[idx].benches+=roomSpots.Length;
+                    this.points[idx].seat=this.points[idx].benches>0;
+                }
+            }
             if(r.id==target.id) { this.focus=idx; }
             if(r.id==g.room.id) {
                 this.current=idx; this.points[idx].here=true;
@@ -94,11 +107,26 @@ export class Chart {
                 } else { this.Connect(a,b,locked,d.side=="up"); }
             }
         }
+        if(this.travel && this.zoom>0 && !this.points[this.focus].seat) {
+            for(var i=0;i<this.points.Length;i+=1) {
+                if(this.points[i].seat) { this.focus=i; break; }
+            }
+        }
+        this.spotCursor=0; this.feedback="";
         this.heading=atlas.regions[this.region].name;
         this.sub="已探索  "+text.FormatInt(this.points.Length)+" 间";
         if(this.zoom==0) {
             this.heading="世界全图";
             this.sub="已探索  "+text.FormatInt(this.points.Length)+" 个大关  ·  "+text.FormatInt(this.explored)+" 间";
+        }
+        if(this.travel) {
+            if(this.zoom==0) {
+                this.heading="星门传送  ·  世界";
+                this.sub="已点亮  "+text.FormatInt(g.stops.Length)+" 处长椅  ·  选择大关";
+            } else {
+                this.heading="传送  ·  "+atlas.regions[this.region].name;
+                this.sub="已点亮  "+text.FormatInt(g.stops.Length)+" 处长椅";
+            }
         }
         this.Layout();
     }
@@ -139,6 +167,24 @@ export class Chart {
         this.dragging=false;
         this.zoom=1; this.open=true; this.Build(g,g.room);
     }
+    def OpenTravel(g:w.World) {
+        this.travel=true; this.dragging=false; this.feedback=""; this.spotCursor=0;
+        this.zoom=1; this.open=true; this.Build(g,g.room);
+    }
+    def Close() {
+        this.open=false; this.travel=false; this.feedback=""; this.dragging=false;
+    }
+    def ConfirmTravel(g:w.World) {
+        if(this.zoom==0) { this.Zoom(g,1); return; }
+        var p=this.points[this.focus];
+        if(!p.seat || p.spots.Length==0) {
+            this.feedback="该房间尚未点亮长椅，请选择金色长椅地点"; return;
+        }
+        var spot=p.spots[math.Clamp(this.spotCursor,0,p.spots.Length-1)];
+        g.TeleportTo(p.room.id,spot);
+        this.Close();
+        g.Note("已传送至   ·   "+p.room.name,95);
+    }
     def Zoom(g:w.World,delta:number) {
         var next=math.Clamp(this.zoom+delta,0,3);
         if(next==this.zoom) { return; }
@@ -157,12 +203,21 @@ export class Chart {
             var score=forward+math.Abs(x*dy-y*dx)*1.6;
             if(score<best) { best=score; at=i; }
         }
-        this.focus=at; this.Layout();
+        if(at!=this.focus) { this.focus=at; this.spotCursor=0; this.feedback=""; }
+        this.Layout();
     }
     def Key(g:w.World,key:string,keys:Array<string>) {
-        if(key=="Escape" || key==keys[11]) { this.open=false; }
-        else if(key==keys[4] || key=="Return" || key=="Enter") { this.Zoom(g,1); }
-        else if(key==keys[5] || key=="Backspace") { this.Zoom(g,-1); }
+        if(key=="Escape" || key==keys[11]) { this.Close(); }
+        else if(key==keys[4] || key=="Return" || key=="Enter") {
+            if(this.travel) { this.ConfirmTravel(g); } else { this.Zoom(g,1); }
+        }
+        else if(key==keys[5] || key=="Backspace") {
+            if(this.travel && this.zoom==0) { this.Close(); } else { this.Zoom(g,-1); }
+        }
+        else if(this.travel && (key=="Tab" || key==keys[6])) {
+            var p=this.points[this.focus];
+            if(this.zoom>0 && p.spots.Length>1) { this.spotCursor=(this.spotCursor+1)%p.spots.Length; }
+        }
         else if(key==keys[10] || key=="Home") { this.Locate(g); }
         else if(key==keys[0] || key=="Left") { this.Move(-1,0); }
         else if(key==keys[1] || key=="Right") { this.Move(1,0); }
@@ -179,16 +234,29 @@ export class Chart {
     }
     def Click(g:w.World,x:number,y:number) {
         if(y>=14 && y<=44) {
-            if(x>=578 && x<=618) { this.open=false; }
+            if(x>=578 && x<=618) { this.Close(); }
             else if(x>=535 && x<=567) { this.Zoom(g,1); }
             else if(x>=494 && x<=526) { this.Zoom(g,-1); }
             else if(x>=422 && x<=485) { this.Locate(g); }
             return;
         }
+        if(this.travel && y>=279 && y<=309) {
+            var sel=this.points[this.focus];
+            if(x>=526 && x<=620) { this.ConfirmTravel(g); return; }
+            if(this.zoom>0 && sel.spots.Length>1 && x>=432 && x<=518) {
+                this.spotCursor=(this.spotCursor+1)%sel.spots.Length; return;
+            }
+        }
         var i=this.Hit(x,y);
         if(i>=0) {
-            this.focus=i;
-            if(this.zoom==0) { this.Zoom(g,1); } else { this.Layout(); }
+            if(this.travel) {
+                if(this.zoom==0) { this.focus=i; this.Zoom(g,1); }
+                else if(i==this.focus && this.points[i].seat) { this.ConfirmTravel(g); }
+                else { this.focus=i; this.spotCursor=0; this.feedback=""; this.Layout(); }
+            } else {
+                this.focus=i;
+                if(this.zoom==0) { this.Zoom(g,1); } else { this.Layout(); }
+            }
         }
     }
 }

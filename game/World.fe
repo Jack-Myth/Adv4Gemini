@@ -37,6 +37,7 @@ export class World {
     var bag: Array<number> = [];
     var selected=0; var hold=0; var wheel=false;
     var leavingBox=false;
+    var boxGain=0; var boxTick=0;
     var atlas:map.Atlas; var room:map.Room;
     var defeated:Array<string> = [];
     var learned:Array<number> = [];
@@ -83,7 +84,7 @@ export class World {
     def BeginRound() {
         var r=this.atlas.Find(this.arenas[this.round]);
         var e=r.mobs[0];
-        e.hp=e.maxHp; e.x=e.home; e.z=e.startZ; e.dir=-1; e.chill=0; e.clock=0; e.flash=0;
+        e.hp=e.maxHp; e.bars=e.maxBars; e.x=e.home; e.z=e.startZ; e.dir=-1; e.chill=0; e.clock=0; e.flash=0;
         this.Enter(r.id,65,e.y); this.mode=0; this.dir=1; this.hidden=false;
         this.inv=70; this.fade=26;
     }
@@ -127,7 +128,7 @@ export class World {
             this.remaining=this.room.duration;
             for(var n=0;n<this.room.mobs.Length;n+=1) {
                 var e=this.room.mobs[n];
-                e.x=e.home; e.z=e.startZ; e.hp=e.maxHp; e.dir=-1;
+                e.x=e.home; e.z=e.startZ; e.hp=e.maxHp; e.bars=e.maxBars; e.dir=-1;
                 e.hit= -1; e.chill=0; e.clock=0; e.flash=0;
             }
         }
@@ -149,13 +150,35 @@ export class World {
         }
         return -1;
     }
+    def SealLit() {
+        var n=0;
+        for(var i=0;i<this.atlas.sealBosses.Length;i+=1) {
+            if(this.defeated.Contains(this.atlas.sealBosses[i].id)) { n+=1; }
+        }
+        return n;
+    }
+    def SealOpen() {
+        return this.atlas.sealBosses.Length>0 && this.SealLit()==this.atlas.sealBosses.Length;
+    }
+    def TeleportTo(id:string,spot:number) {
+        var b=this.atlas.Find(id).seats[spot];
+        this.Enter(id,b.x,b.y); this.sx=b.x; this.sy=b.y; this.checkpoint=id;
+        this.mode=1; this.timeout=0; this.sounds.Add(6); this.Save();
+    }
     def Locked(d:map.Exit) {
-        return (d.lock!="" && !this.defeated.Contains(d.lock)) || (d.gate!="" && !this.completed.Contains(d.gate));
+        var bossLocked=false;
+        if(d.lock=="@seal") { bossLocked=!this.SealOpen(); }
+        else if(d.lock!="") { bossLocked=!this.defeated.Contains(d.lock); }
+        return bossLocked || (d.gate!="" && !this.completed.Contains(d.gate));
     }
     def Travel(i:number) {
         var d=this.room.doors[i];
         if(this.Locked(d)) {
-            if(d.gate=="") { this.Note("击败守卫后开启"); }
+            if(d.lock=="@seal") {
+                var left=this.atlas.sealBosses.Length-this.SealLit();
+                this.Note("还需击败 "+text.FormatInt(left)+" 位首领开启中央星门",135);
+            }
+            else if(d.gate=="") { this.Note("击败守卫后开启"); }
             else if(d.gate==this.room.id) { this.Note("完成本房间挑战后开启"); }
             else { this.Note("从支路另一端解除封印"); }
             return;
@@ -320,8 +343,8 @@ export class World {
             var list=r.mobs;
             var cleared=this.completed.Contains(r.id);
             for(var i=0;i<list.Length;i+=1) {
-                var e=list[i]; e.x=e.home; e.z=e.startZ; e.dir=-1; e.hit=-1; e.clock=0; e.chill=0; e.hp=e.maxHp; e.flash=0;
-                if(this.defeated.Contains(e.id) && (e.boss || e.reward>=0 || cleared)) { e.hp=0; }
+                var e=list[i]; e.x=e.home; e.z=e.startZ; e.dir=-1; e.hit=-1; e.clock=0; e.chill=0; e.hp=e.maxHp; e.bars=e.maxBars; e.flash=0;
+                if(this.defeated.Contains(e.id) && (e.boss || e.reward>=0 || cleared)) { e.hp=0; e.bars=0; }
             }
         }
     }
@@ -370,9 +393,7 @@ export class World {
             this.Note("已购入   ·   "+this.items[ix],69); this.Save(); return;
         }
         var id=this.stops[ix];
-        var b=this.atlas.Find(id).seats[this.spots[ix]];
-        this.Enter(id,b.x,b.y); this.sx=b.x; this.sy=b.y; this.checkpoint=id;
-        this.mode=1; this.timeout=0; this.sounds.Add(6); this.Save();
+        this.TeleportTo(id,this.spots[ix]);
     }
     def Pickup(d:map.Actor) {
         var msg=this.items[d.kind]+"   +"+text.FormatInt(d.hp);
@@ -425,7 +446,7 @@ export class World {
         if(s==2 || s==3) {
             if(!this.grounded) { this.Note("请在落地后使用"); return; }
             if(s==2) { this.Fx(this.x,this.y-5,2,1800); }
-            else { this.hidden=true; this.recoil=0; this.attack=0; }
+            else { this.hidden=true; this.boxGain=0; this.boxTick=0; this.recoil=0; this.attack=0; this.moving=false; }
         }
         if(s==4) {
             if(this.equipped.Contains(3) && this.hp<this.hpMax) { this.hp+=1; }
@@ -467,6 +488,14 @@ export class World {
         this.Fx(e.x,e.y-26,6,12,0,0,e.z); this.sounds.Add(2);
         if(!e.boss) { e.x=math.Clamp(e.x+this.dir*9,e.left,e.right); }
         if(e.hp<=0) {
+            if(e.bars>1) {
+                e.bars-=1; e.hp=e.maxHp; e.clock=0; e.chill=0; e.flash=18;
+                this.shake=16; this.inv=math.Max(this.inv,60); this.sounds.Add(7);
+                this.Fx(e.x,e.y-36,9,26,0,0,e.z);
+                if(e.bars==2) { this.Note("星穹主宰进入第二形态   ·   霜火双蚀",150); }
+                else { this.Note("星穹主宰进入最终形态   ·   终焉星潮",150); }
+                return;
+            }
             this.Fx(e.x,e.y-24,7,22,0,0,e.z);
             if(this.trial) { this.inv=90; return; }
             if(this.equipped.Contains(2)) {
@@ -572,8 +601,60 @@ export class World {
         if(this.attack>0) { this.attack-=1; }
         if(this.hidden) {
             if(k.tap[6]) {
-                this.hidden=false; this.inv=40;
+                this.hidden=false; this.inv=40; this.moving=false;
                 this.hold=0; this.wheel=false; this.leavingBox=k.held[6];
+                return;
+            }
+            if(k.tap[4]) {
+                var originX=this.x;
+                this.hidden=false; this.moving=false;
+                this.hold=0; this.wheel=false; this.leavingBox=false;
+                this.inv=48; this.attack=20; this.action=2; this.serial+=1;
+                this.vy=-4.2; this.grounded=false;
+                this.Fx(originX,this.y-22,9,22,0,0,this.z);
+                this.Fx(originX,this.y,8,14,this.dir,0,this.z);
+                this.x=math.Clamp(this.x+this.dir*36,10,this.room.width-10);
+                this.Fx((originX+this.x)/2,this.y-6,8,12,this.dir,0,this.z);
+                this.sounds.Add(7); this.sounds.Add(1); this.shake=12;
+                var hitAny=false;
+                for(var i=0;i<this.room.mobs.Length;i+=1) {
+                    var e=this.room.mobs[i];
+                    if(e.hp<=0) { continue; }
+                    var fwd=(e.x-originX)*this.dir;
+                    if(math.Abs(e.z-this.z)<76 && fwd>=-40 && fwd<=155 && math.Abs(e.y-this.y)<78) {
+                        e.hit=this.serial;
+                        this.Fx(e.x,e.y,13,15,0,0,e.z);
+                        this.Strike(e,16,false);
+                        hitAny=true;
+                    }
+                }
+                if(hitAny) { this.freeze=5; }
+                return;
+            }
+            var sdx=0; var sdz=0;
+            if(k.held[0]) { sdx-=1; }
+            if(k.held[1]) { sdx+=1; }
+            if(k.held[2]) { sdz-=1; }
+            if(k.held[3]) { sdz+=1; }
+            this.moving=sdx!=0 || sdz!=0;
+            if(sdx!=0) { this.dir=sdx; }
+            if(sdx!=0 && sdz!=0) { sdz*=0.7071; }
+            var nx=math.Clamp(this.x+sdx*1.4,10,this.room.width-10);
+            var nz=math.Clamp(this.z+sdz*1.25,-90,90);
+            // Keep sneaking safely on the current platform so the box never slips off a ledge.
+            for(var i=0;i<this.room.floor.Length;i+=1) {
+                var p=this.room.floor[i];
+                if(this.y==p.y && this.x>=p.x-6 && this.x<=p.end+6 && this.z>=p.farZ && this.z<=p.nearZ) {
+                    nx=math.Clamp(nx,p.x+8,p.end-8);
+                    nz=math.Clamp(nz,math.Max(-90,p.farZ+4),math.Min(90,p.nearZ-4));
+                    break;
+                }
+            }
+            this.x=nx; this.z=nz;
+            this.boxTick+=1;
+            if(this.boxTick%45==0 && this.boxGain<5 && this.mp<this.mpMax) {
+                this.mp+=1; this.boxGain+=1;
+                this.Fx(this.x,this.y-24,5,18,0,-0.6);
             }
             return;
         }
@@ -802,7 +883,43 @@ export class World {
             if(t==72 || t==170 || (frenzy && t%49==7)) { this.Fx(this.x,e.y,10,42); }
             end=220;
         }
-        if(frenzy) { end-=22; }
+        if(type==19) {
+            if(e.bars==3) {
+                if(t<36) { e.x+=e.dir*1.35; }
+                if(t>=61 && t<=93) { e.x+=e.dir*8.6; }
+                if(t==24 || t==118) { this.Fan(e,5,3.5); }
+                if(t==102 || t==148) { this.Erupt(this.x,e.y,this.z,38); }
+                end=210;
+            } else if(e.bars==2) {
+                if(t==18 || t==116) {
+                    this.Fx(e.x,e.y-38,7,22,0,0,e.z);
+                    e.x=math.Clamp(this.x-e.dir*136,e.left,e.right);
+                    e.z=math.Clamp(-this.z,-82,82);
+                    this.Fx(e.x,e.y-38,7,22,0,0,e.z);
+                }
+                if(t==66 || t==162) {
+                    this.shake=9; this.sounds.Add(7);
+                    for(var j=-1;j<=1;j+=2) { this.Fx(e.x,e.y,17,132,j*3.8,0,0); }
+                }
+                if(t==40 || t==92 || t==144) { this.Fx(this.x,e.y,10,42); }
+                if(t==118) { this.Fan(e,5,3.3,18); }
+                end=200;
+            } else {
+                if(t<36) { e.x+=e.dir*1.5; }
+                if(t>=61 && t<=91) { e.x+=e.dir*9.2; }
+                if(t==96) {
+                    this.shake=9; this.sounds.Add(7);
+                    for(var j=-1;j<=1;j+=2) { this.Fx(e.x,e.y,17,132,j*4.1,0,0); }
+                }
+                if(t==22 || t==114) { this.Fan(e,5,3.8); }
+                if(t==34 || t==130) {
+                    for(var n=-1;n<=1;n+=1) { this.Erupt(this.x,e.y,n*63,42); }
+                }
+                if(t==54 || t==148 || t==176) { this.Fx(this.x,e.y,10,40); }
+                end=192;
+            }
+        }
+        if(frenzy && type!=19) { end-=22; }
         if(t>=end) { e.clock=0; }
     }
     def Minion(e:map.Actor,dx:number) {

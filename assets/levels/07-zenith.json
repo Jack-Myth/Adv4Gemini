@@ -11,7 +11,9 @@
       ["apex", 2, 1],
       ["equinox", 3, 0],
       ["eclipse", 4, 0],
-      ["return", 5, 0],
+      ["sanctum", 5, 0],
+      ["finale", 5, 1],
+      ["return", 5, 2],
       ["aeon0", 0, 3],
       ["aeon1", 1, 3],
       ["aeon2", 2, 3],
@@ -369,7 +371,7 @@
       "chairs": [],
       "exits": [
         ["left", 0, 268, "equinox", 2512, 268, ""],
-        ["right", 660, 268, "return", 38, 268, "eclipse-0"]
+        ["right", 660, 268, "sanctum", 38, 268, "eclipse-0"]
       ],
       "enemies": [
         ["eclipse-0", "eclipse", 361, 268, 132, "halo", 0]
@@ -380,6 +382,57 @@
       "lamps": [85, 575],
       "devices": [],
       "tip": "双曜半血后会同时引下星雨与地火"
+    },
+    {
+      "id": "sanctum",
+      "name": "十二星印殿",
+      "width": 840,
+      "sky": "moon",
+      "pan": 0.36,
+      "platforms": [
+        [0, 840, 268, "stone"]
+      ],
+      "chairs": [
+        [112, 268]
+      ],
+      "exits": [
+        ["left", 0, 268, "eclipse", 622, 268, ""],
+        ["up", 420, 268, "finale", 42, 268, "@seal"],
+        ["up", 720, 268, "dawn", 1810, 268, ""]
+      ],
+      "enemies": [],
+      "loot": [],
+      "goal": [],
+      "trees": [-95, 935],
+      "lamps": [72, 768],
+      "devices": [
+        ["seal", 420, 268, -42, 0]
+      ],
+      "tip": "点亮十二盏首领之灯，开启中央星门"
+    },
+    {
+      "id": "finale",
+      "name": "终焉星穹",
+      "width": 660,
+      "sky": "moon",
+      "pan": 0.9,
+      "platforms": [
+        [0, 660, 268, "stone"]
+      ],
+      "chairs": [],
+      "exits": [
+        ["left", 0, 268, "sanctum", 420, 268, ""],
+        ["right", 660, 268, "return", 38, 268, "finale-0"]
+      ],
+      "enemies": [
+        ["finale-0", "sovereign", 361, 268, 110, "", 0]
+      ],
+      "loot": [],
+      "goal": [],
+      "trees": [-95, 776],
+      "lamps": [85, 575],
+      "devices": [],
+      "tip": "星穹主宰拥有三重生命，击败后前往天光尽头"
     },
     {
       "id": "return",
@@ -405,8 +458,7 @@
         [101, 268]
       ],
       "exits": [
-        ["left", 0, 268, "eclipse", 622, 268, ""],
-        ["up", 364, 202, "dawn", 1810, 268, ""]
+        ["left", 0, 268, "finale", 622, 268, ""]
       ],
       "enemies": [],
       "loot": [
@@ -416,7 +468,7 @@
         ["return-cache3", "potion", 2322, 201, 1, 44],
         ["return-cache4", "coin", 1946, 209, 2, 44]
       ],
-      "goal": [2655, 268, "eclipse-0"],
+      "goal": [2655, 268, "finale-0"],
       "trees": [7, 623, 970, 1310, 2065],
       "lamps": [115, 810, 1054, 1492, 1739, 1959, 2309, 2507],
       "devices": [

@@ -41,10 +41,19 @@ def Inventory() {
     g.bag[3]=1; Tap(g,k,1); Check(g.selected==3,"skip empty slot");
     k.Clear(true); Run(g,k,1); Check(!g.wheel && !g.hidden,"release only selects");
     Tap(g,k,6); Run(g,k,1); Check(g.hidden,"hide");
-    var foe=g.room.mobs[0]; foe.x=g.x; g.inv=0;
-    k.held[1]=true; k.held[3]=true; k.held[4]=true; Run(g,k,50);
-    Check(g.x==365 && g.z==0 && g.hp==4 && foe.clock==0 && foe.hp==3,"no detection, collision, motion or attack");
-    k.Clear(true); Tap(g,k,6); Check(!g.hidden,"unbox");
+    var foe=g.room.mobs[0]; foe.x=g.x; g.inv=0; g.mp=2;
+    k.held[1]=true; k.held[3]=true; Run(g,k,50);
+    Check(g.hidden && g.x>365 && g.z>0 && g.hp==4 && foe.clock==0 && foe.hp==3,"stealth movement without detection or collision");
+    k.Clear(true); Run(g,k,250);
+    Check(g.hidden && g.mp==7 && g.boxGain==5,"box MP regen capped at 5");
+    Tap(g,k,6); Check(!g.hidden,"unbox");
+    g.x=365; g.z=0;
+    // Ambush pounce from inside the box deals 16 damage.
+    var ambush=w.World(); ambush.Enter("sun",260,268); ambush.fade=0;
+    ambush.bag[3]=1; ambush.selected=3; ambush.dir=1;
+    var sunFoe=ambush.room.mobs[0]; var startHp=sunFoe.hp;
+    Tap(ambush,k,6); Run(ambush,k,1); Check(ambush.hidden,"enter box for ambush");
+    Tap(ambush,k,4); Check(!ambush.hidden && sunFoe.hp==startHp-16,"box ambush pounce deals 16");
     g.selected=1; foe.x=460; Tap(g,k,6); Run(g,k,45); Check(foe.hp<=0,"bomb");
     var mine=w.World(); mine.bag[2]=1; mine.selected=2; mine.x=520;
     Tap(mine,k,6); Run(mine,k,2); Check(mine.room.mobs[0].hp<=0,"mine");
@@ -123,7 +132,22 @@ def ChartFlow() {
         var r=g.atlas.rooms[i]; g.Enter(r.id,40,268);
     }
     c.Locate(g); c.Zoom(g,-1);
-    Check(c.points.Length==7 && c.explored==85 && c.links.Length==7,"all regions and final shortcut");
+    Check(c.points.Length==7 && c.explored==87 && c.links.Length==7,"all regions and final shortcut");
+    // Map-based teleport flow from a bench across regions.
+    c.Close();
+    g.mode=0; g.Enter("path",112,268); g.fade=0; Tap(g,k,10);
+    g.mode=0; g.Enter("dawn",150,268); g.fade=0; Tap(g,k,10);
+    Check(g.mode==1 && g.stops.Contains("path") && g.stops.Contains("dawn"),"two lit benches");
+    t.Input("W",true,o,k);
+    Check(c.open && c.travel && c.zoom==1,"bench W opens teleport map");
+    t.Input("K",true,o,k);
+    Check(c.open && c.travel && c.zoom==0,"zoom out to world in teleport map");
+    c.Move(-1,0);
+    t.Input("J",true,o,k);
+    Check(c.open && c.travel && c.zoom==1 && c.points[c.focus].seat,"enter region focuses lit bench");
+    var destId=c.points[c.focus].room.id;
+    t.Input("J",true,o,k);
+    Check(!c.open && !c.travel && g.room.id==destId && g.mode==1,"map teleport arrives seated");
     var file=".work/legacy-bindings.json";
     stdio.IO.WriteAllText(file,json.Stringify({res:2,size:1,screen:false,sound:true,
         keys:["A","D","W","S","J","K","M","U","I","O","F"]}));
@@ -176,7 +200,11 @@ def Doors() {
                 if(pos>=0) { g.completed.RemoveAt(pos); }
                 g.Travel(j); Check(g.room.id==room.id,"challenge lock "+room.id); g.completed.Add(d.gate);
             }
-            if(d.lock!="") {
+            if(d.lock=="@seal") {
+                g.defeated.SetLength(0);
+                g.Travel(j); Check(g.room.id==room.id,"seal lock "+room.id);
+                for(var b=0;b<g.atlas.sealBosses.Length;b+=1) { g.defeated.Add(g.atlas.sealBosses[b].id); }
+            } else if(d.lock!="") {
                 var stamp=g.defeated.IndexOf(d.lock);
                 if(stamp>=0) { g.defeated.RemoveAt(stamp); }
                 g.Travel(j); Check(g.room.id==room.id,"gate lock "+room.id); g.defeated.Add(d.lock);
@@ -216,7 +244,25 @@ def Fight() {
     Check(g.mp==2 && g.attack==0,"insufficient MP");
     g.mp=5; Tap(g,k,9); Run(g,k,18);
     Check(g.mp==2 && g.room.mobs[0].hp<=0,"star");
-    g.defeated.Add("eclipse-0"); g.Enter("return",g.atlas.Find("return").goal,268); g.fade=0; Run(g,k,1); Check(g.mode==4 && g.finished,"goal");
+    // 12-lamp seal gate and 3-bar final boss progression.
+    Check(g.atlas.sealBosses.Length==12,"twelve seal bosses");
+    g.defeated.SetLength(0);
+    for(var b=0;b<11;b+=1) { g.defeated.Add(g.atlas.sealBosses[b].id); }
+    g.Enter("sanctum",420,268); g.fade=0;
+    Check(g.SealLit()==11 && !g.SealOpen() && g.Locked(g.room.doors[1]),"seal locked at 11/12");
+    g.defeated.Add(g.atlas.sealBosses[11].id);
+    Check(g.SealLit()==12 && g.SealOpen() && !g.Locked(g.room.doors[1]),"seal opens at 12/12");
+    Tap(g,k,10); Check(g.room.id=="finale","enter finale through center door");
+    g.fade=0;
+    var finalBoss=g.room.mobs[0];
+    Check(finalBoss.bars==3 && finalBoss.maxBars==3,"final boss has 3 bars");
+    g.Strike(finalBoss,finalBoss.hp,false);
+    Check(finalBoss.bars==2 && finalBoss.hp==finalBoss.maxHp && !g.defeated.Contains("finale-0"),"phase 2 transition");
+    g.Strike(finalBoss,finalBoss.hp,false);
+    Check(finalBoss.bars==1 && finalBoss.hp==finalBoss.maxHp && !g.defeated.Contains("finale-0"),"phase 3 transition");
+    g.Strike(finalBoss,finalBoss.hp,false);
+    Check(finalBoss.hp<=0 && g.defeated.Contains("finale-0") && !g.Locked(g.room.doors[1]),"final boss defeated");
+    g.Enter("return",g.atlas.Find("return").goal,268); g.fade=0; Run(g,k,1); Check(g.mode==4 && g.finished,"goal");
 }
 def Checkpoint() {
     var file=".work/seat-test.json"; var g=w.World(); var k=w.KeyState();
@@ -344,19 +390,21 @@ def Chapters() {
     Check(files.Length==7,"seven chapter files");
     for(var i=0;i<files.Length;i+=1) {
         var g=w.World("",stdio.Paths.Join("assets",files[i] as string));
-        Check(g.room.region==i && g.atlas.rooms.Length==85 && g.visited.Length==1,"chapter preview");
+        Check(g.room.region==i && g.atlas.rooms.Length==87 && g.visited.Length==1,"chapter preview");
     }
-    var game=w.World(); var arenas=0; var halls=0; var towers=0;
+    var game=w.World(); var arenas=0; var halls=0; var towers=0; var sanctums=0;
     for(var i=0;i<game.atlas.rooms.Length;i+=1) {
         var r=game.atlas.rooms[i];
         if(r.mobs.Length==1 && r.mobs[0].boss) {
             Check(r.width<=660 && r.markers.Length==0,"arena unchanged "+r.id); arenas+=1;
+        } else if(r.id=="sanctum") {
+            sanctums+=1;
         } else {
             Check(r.names.Length==3 && r.Section(0,268)==0 && r.Section(r.width,r.top)==2,"sections "+r.id);
             if(r.tower) { towers+=1; } else { halls+=1; }
         }
     }
-    Check(arenas==12 && towers==14 && halls==59,"chapter composition");
+    Check(arenas==13 && towers==14 && halls==59 && sanctums==1,"chapter composition");
     game.Enter("street",game.atlas.Find("street").seats[0].x,268);
     game.savePath=".work/relocated-seat.json"; game.fade=0; Tap(game,w.KeyState(),10);
     var record=json.Parse(stdio.IO.ReadAllText(game.savePath)) as object;

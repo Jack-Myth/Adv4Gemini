@@ -9,7 +9,7 @@ export class Ledge {
 }
 
 export class Actor {
-    var x=0; var y=0; var kind=0; var hp=0; var maxHp=0;
+    var x=0; var y=0; var kind=0; var hp=0; var maxHp=0; var bars=1; var maxBars=1;
     var boss=false; var chill=0; var phase=0; var dir=-1; var clock=0; var flash=0; var hit=-1;
     var farZ=-90; var nearZ=90; var z=0; var startZ=0; var home=0; var left=0; var right=0; var age=0; var id=""; var reward=-1;
     def Actor(x:number,y:number,kind:number,hp:number) {
@@ -128,7 +128,8 @@ export class Room {
                 if(section==0) {
                     e.farZ=math.Max(-90,p.farZ); e.nearZ=math.Min(90,p.nearZ);
                     e.kind=c.enemies.IndexOf(a[1] as string);
-                    e.boss=(e.kind>=2 && e.kind<=10) || (e.kind>=15 && e.kind<=17);
+                    e.boss=(e.kind>=2 && e.kind<=10) || (e.kind>=15 && e.kind<=17) || e.kind==19;
+                    if(e.kind==19) { e.bars=3; e.maxBars=3; }
                     e.reward=c.magic.IndexOf(a[5] as string);
                     if(e.reward<0 && (a[5] as string)!="") { throw Error("Invalid magic: "+e.id); }
                     e.left=math.Max(p.x+18,e.x-154); e.right=math.Min(p.end-18,e.x+154);
@@ -181,6 +182,7 @@ export class Atlas {
     var regions:Array<Region> = [];
     var rooms: Array<Room> = [];
     var ids: Array<string> = [];
+    var sealBosses: Array<Actor> = [];
     var start=""; var x=0; var y=0;
     def Find(id:string):Room {
         var i=this.ids.IndexOf(id);
@@ -233,7 +235,7 @@ export class Atlas {
                 for(var j=0;j<rows.Length;j+=1) { data.Add(rows[j]); }
             } catch(err) { throw Error("Level "+file+": "+err.message); }
         }
-        var foes: Array<string> = [""];
+        var foes: Array<string> = ["","@seal"];
         var loot: Array<string> = [];
         var c=catalog.Catalog();
         for(var i=0;i<data.Length;i+=1) {
@@ -241,8 +243,10 @@ export class Atlas {
             if(this.ids.Contains(r.id)) { throw Error("Duplicate room "+r.id); }
             this.ids.Add(r.id); this.rooms.Add(r);
             for(var j=0;j<r.mobs.Length;j+=1) {
-                if(foes.Contains(r.mobs[j].id)) { throw Error("Duplicate enemy "+r.mobs[j].id); }
-                foes.Add(r.mobs[j].id);
+                var mob=r.mobs[j];
+                if(foes.Contains(mob.id)) { throw Error("Duplicate enemy "+mob.id); }
+                foes.Add(mob.id);
+                if(mob.boss && mob.kind!=19) { this.sealBosses.Add(mob); }
             }
             for(var j=0;j<r.drops.Length;j+=1) {
                 if(loot.Contains(r.drops[j].id)) { throw Error("Duplicate loot "+r.drops[j].id); }

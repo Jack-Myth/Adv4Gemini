@@ -89,6 +89,9 @@ export class Title {
             if(key==o.keys[11] && down && this.game.mode<=1) {
                 this.OpenMap(k); return;
             }
+            if(key==o.keys[2] && down && this.game.mode==1) {
+                this.OpenTravel(k); return;
+            }
             if(key=="Escape" && down) { this.OpenPause(k); return; }
             if(key=="Tab") { return; }
             o.Input(key,down,k);
@@ -123,7 +126,11 @@ export class Title {
     }
     def OpenMap(k:w.KeyState) {
         k.Clear(true); this.game.hold=0; this.game.wheel=false;
-        this.chart.Locate(this.game);
+        this.chart.travel=false; this.chart.Locate(this.game);
+    }
+    def OpenTravel(k:w.KeyState) {
+        k.Clear(true); this.game.hold=0; this.game.wheel=false;
+        this.chart.OpenTravel(this.game);
     }
     def Pointer(x:number,y:number,click:bool,o:cfg.Settings,k:w.KeyState=null) {
         if(o.menu) { return; }

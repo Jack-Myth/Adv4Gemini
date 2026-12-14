@@ -21,7 +21,7 @@ export class View {
     var surface:render.RenderTarget;
     var frame:render.Texture;
     var cream:core.Color; var gold:core.Color; var dim:core.Color; var dark:core.Color; var blue:core.Color;
-    var cam=0; var s=2; var t=0; var boss=""; var ratio=0;
+    var cam=0; var s=2; var t=0; var boss=""; var ratio=0; var bossBars=1; var bossMaxBars=1;
     def View(app:rk.Application) {
         this.app=app;
         this.output=rk.Scene(); this.lens=rk.OrthographicCamera(360);
@@ -130,6 +130,34 @@ export class View {
         for(var i=0;i<r.devices.Length;i+=1) {
             var d=r.devices[i]; if(!this.InView(d.x,d.y)) { continue; }
             var x=this.X(d.x,d.y,d.z); var y=this.Y(d.y,d.z);
+            if(d.kind==5) {
+                this.stage.world.Anchor(d.y,d.z);
+                var sc=this.Scale(d.y,d.z);
+                var total=g.atlas.sealBosses.Length;
+                var rx=136*sc; var ry=106*sc; var cy=y-16*sc;
+                if(g.SealOpen()) {
+                    this.Glow(x,cy-38*sc,132*sc,core.Color(1,0.84,0.49,0.52+0.12*math.Sin(t*3)));
+                }
+                this.Box(x-142*sc,y-9*sc,284*sc,9*sc,core.Color(0.14,0.16,0.3,0.92));
+                this.Box(x-142*sc,y-9*sc,284*sc,1.6*sc,this.gold);
+                for(var j=0;j<total;j+=1) {
+                    var frac=0.5;
+                    if(total>1) { frac=j/(total-1); }
+                    var ang=math.Pi*(0.94-frac*0.88);
+                    var lx=x+math.Cos(ang)*rx;
+                    var ly=cy-math.Sin(ang)*ry;
+                    var lit=g.defeated.Contains(g.atlas.sealBosses[j].id);
+                    this.Box(lx-7*sc,ly+3*sc,14*sc,3*sc,core.Color(0.22,0.25,0.42,0.92));
+                    if(lit) {
+                        this.Glow(lx,ly-8*sc,34*sc,core.Color(1,0.84,0.44,0.85));
+                        this.Sprite(196,lx,ly+11*sc,0.62*sc);
+                        this.Icon(7,lx,ly-17*sc+math.Sin(t*4+j)*2,0.34*sc,this.gold);
+                    } else {
+                        this.Sprite(195,lx,ly+11*sc,0.56*sc,core.Color(0.38,0.43,0.6,0.9));
+                    }
+                }
+                continue;
+            }
             if(x< -60 || x>700) { continue; }
             this.stage.world.Anchor(d.y,d.z);
             this.stage.world.Contact(d.x,d.y,d.z,50);
@@ -172,9 +200,23 @@ export class View {
             if(e.chill>0) { col=core.Color(0.39,0.84,1); this.Icon(99,x,y-50,0.85); }
             if(e.boss) {
                 size=1.48; this.boss=g.book.names[e.kind];
-                this.ratio=e.hp/e.maxHp;
-                this.Glow(x,y-62,112,core.Color(0.97,0.73,0.95,0.78));
-                if((e.kind<=3 || e.kind==5 || e.kind==7 || e.kind==10 || e.kind==15) && e.clock>=38 && e.clock<=61) {
+                this.ratio=e.hp/e.maxHp; this.bossBars=e.bars; this.bossMaxBars=e.maxBars;
+                if(e.kind==19) {
+                    size=1.68;
+                    var aura=core.Color(0.76,0.55,1,0.88);
+                    if(e.bars==2) { aura=core.Color(0.45,0.92,1,0.9); if(col==null) { col=core.Color(0.84,0.96,1); } }
+                    if(e.bars==1) { aura=core.Color(1,0.36,0.48,0.95); if(col==null) { col=core.Color(1,0.78,0.82); } }
+                    this.Glow(x,y-72,138+math.Sin(this.t*4)*10,aura);
+                    var orbitSpeed=2.2+(3-e.bars)*1.3;
+                    for(var j=0;j<6;j+=1) {
+                        var ang=this.t*orbitSpeed+j*1.0472;
+                        this.Icon(102,x+64*math.Cos(ang),y-66+24*math.Sin(ang),0.48,aura);
+                    }
+                    this.Icon(6,x,y-144+math.Sin(this.t*5)*3,0.92,this.gold);
+                } else {
+                    this.Glow(x,y-62,112,core.Color(0.97,0.73,0.95,0.78));
+                }
+                if(((e.kind<=3 || e.kind==5 || e.kind==7 || e.kind==10 || e.kind==15) || (e.kind==19 && e.bars!=2)) && e.clock>=38 && e.clock<=61) {
                     var start=x; if(e.dir<0) { start-=220*this.Scale(e.y,e.z); }
                     this.Box(start,y-7,220*this.Scale(e.y,e.z),4,core.Color(1,0.25,0.15,0.73));
                     this.Icon(7,x,y-132,0.92,core.Color(1,0.36,0.31));
@@ -183,7 +225,8 @@ export class View {
                 this.Box(x-15,y-54,30,3,this.dark); this.Box(x-14,y-53,28*e.hp/e.maxHp,1.5,this.gold);
             }
             if(((e.kind==5 || e.kind==9) && ((e.clock>36 && e.clock<60) || (e.clock>105 && e.clock<129))) ||
-               (e.kind==16 && ((e.clock>56 && e.clock<80) || (e.clock>144 && e.clock<168)))) {
+               (e.kind==16 && ((e.clock>56 && e.clock<80) || (e.clock>144 && e.clock<168))) ||
+               (e.kind==19 && e.bars==2 && ((e.clock>42 && e.clock<66) || (e.clock>138 && e.clock<162)))) {
                 this.Icon(97,x,y-126,1.34); this.Glow(x,y-29,86,this.gold);
             }
             if((e.kind==1 && e.clock>=48 && e.clock<70) || (e.kind>=11 && e.clock>=27 && e.clock<50)) { this.Glow(x,y-25,42,this.gold); }
@@ -195,6 +238,7 @@ export class View {
         this.Effects(g);
     }
     def EnemyFrame(kind:number) {
+        if(kind==19) { return 124; }
         if(kind>=15) { return 172+(kind-15)*4; }
         if(kind>=4) { return 100+(kind-4)*4; }
         return 40+kind*4;
@@ -213,7 +257,10 @@ export class View {
         if(g.mode==1 || g.mode==2 || g.mode>=5) { n=16; foot-=5; }
         if(g.away && n>=4 && n<=9) { n+=76; }
         else if(g.dir<0) { n+=20; }
-        if(g.hidden) { n=57; }
+        if(g.hidden) {
+            n=57;
+            if(g.moving) { foot-=math.Abs(math.Sin(g.tick*0.35))*3.5; }
+        }
         this.stage.world.Anchor(g.y,g.z);
         this.stage.world.Contact(g.x,g.y,g.z,39);
         var tint:core.Color=null;
@@ -487,8 +534,29 @@ export class View {
             this.Text(button,x+16,338,10,this.cream);
         }
         if(this.boss!="") {
-            this.Panel(209,12,222,35); this.Text(this.boss,320,25,13,this.gold);
-            if(this.ratio>0) { this.Box(221,37,198*this.ratio,3,core.Color(1,0.34,0.43)); }
+            if(this.bossMaxBars>1) {
+                this.Panel(192,12,256,43,true);
+                this.Text(this.boss,296,24,13,this.gold);
+                var c1=core.Color(1,0.34,0.43);
+                var c2=core.Color(1,0.82,0.36);
+                var c3=core.Color(0.76,0.52,1);
+                for(var b=0;b<this.bossMaxBars;b+=1) {
+                    var pipCol=core.Color(0.24,0.27,0.42);
+                    if(b<this.bossBars) {
+                        pipCol=c1; if(b==1) { pipCol=c2; } if(b>=2) { pipCol=c3; }
+                    }
+                    this.Box(398+b*13,20,9,7,pipCol);
+                }
+                var under=core.Color(0.15,0.16,0.28);
+                var fg=c1;
+                if(this.bossBars==2) { under=c1; fg=c2; }
+                if(this.bossBars>=3) { under=c2; fg=c3; }
+                this.Box(206,38,228,5,under);
+                if(this.ratio>0) { this.Box(206,38,228*this.ratio,5,fg); }
+            } else {
+                this.Panel(209,12,222,35); this.Text(this.boss,320,25,13,this.gold);
+                if(this.ratio>0) { this.Box(221,37,198*this.ratio,3,core.Color(1,0.34,0.43)); }
+            }
         } else if(g.Active()) {
             var desc="讨伐"; var total=g.room.mobs.Length; var guide="";
             if(g.room.task=="relay") {
@@ -531,7 +599,10 @@ export class View {
             }
         }
         var hint="";
-        if(g.hidden) { hint=key[6]+"   离开纸箱"; }
+        if(g.hidden) {
+            hint=key[2]+key[0]+key[3]+key[1]+"  潜行     "+key[4]+"  破箱扑击     "+key[6]+"  离开纸箱";
+            if(g.boxGain<5 && g.mp<g.mpMax) { hint+="     回魔 "+text.FormatInt(g.boxGain)+"/5"; }
+        }
         else if(g.grounded && g.Spring()) { hint=key[5]+"   借弹跳花高跳"; }
         else if(g.Chair()>=0) { hint=key[10]+"   坐下休息"; }
         else if(g.Door()>=0) {
@@ -540,6 +611,7 @@ export class View {
             if(dest.branch>=0) { hint=key[10]+"   徽记支路   ·   "+dest.name; }
             if(g.Locked(door)) {
                 hint="星门尚未开启";
+                if(door.lock=="@seal") { hint="十二星印   "+text.FormatInt(g.SealLit())+" / "+text.FormatInt(g.atlas.sealBosses.Length)+"   ·   击败全部首领开启"; }
                 if(door.gate!="") { hint="捷径   ·   从支路另一端开启"; }
                 if(door.gate==g.room.id) { hint="点亮所有金灯后开启"; }
             }
@@ -581,7 +653,7 @@ export class View {
         if(g.mode==3 || g.mode==4) {
             this.Panel(186,124,268,112,true);
             if(g.mode==3) { this.Text("星光渐息",320,159,22); this.Text(key[5]+"   回到休息点",320,203,13,this.gold); }
-            else { this.Text("双曜重归天际",320,159,22,this.gold); this.Text("通关   ·   "+key[5]+"  继续探索",320,203,13); }
+            else { this.Text("晴星之旅 · 圆满抵达",320,159,22,this.gold); this.Text("通关   ·   "+key[5]+"  继续探索",320,203,13); }
         }
         if(g.fade>0) { this.Box(0,0,640,360,core.Color(0.08,0.1,0.22,g.fade/16)); }
     }
@@ -699,6 +771,13 @@ export class View {
         if(l>628 || l+w0<12 || top>270 || top+h<53) { return; }
         var edge=core.Color(0.44,0.61,0.83); var fill=core.Color(0.09,0.14,0.26);
         var txt=this.cream;
+        if(chart.travel) {
+            if(p.seat) {
+                fill=core.Color(0.18,0.16,0.28); edge=core.Color(0.95,0.78,0.42); txt=this.cream;
+            } else {
+                fill=core.Color(0.06,0.08,0.17); edge=core.Color(0.3,0.38,0.54); txt=this.dim;
+            }
+        }
         if(p.here) { fill=core.Color(0.07,0.25,0.35); edge=this.blue; txt=this.blue; }
         if(i==chart.focus) {
             edge=this.gold; txt=this.gold;
@@ -708,12 +787,19 @@ export class View {
         if(chart.zoom==0) {
             this.c.DrawTexture(this.stage.scenery[p.room.skyIndex],(l+3)*this.s,(top+3)*this.s,(w0-6)*this.s,44*this.s);
             this.Box(l+3,top+36,w0-6,11,core.Color(0.045,0.064,0.18,0.72));
-            this.Text(text.FormatInt(p.count)+" 间",x,top+41,9,this.cream);
+            if(chart.travel) {
+                var subTxt="无长椅"; var subCol=this.dim;
+                if(p.benches>0) { subTxt=text.FormatInt(p.benches)+" 处长椅"; subCol=this.gold; }
+                this.Text(subTxt,x,top+41,9,subCol);
+            } else {
+                this.Text(text.FormatInt(p.count)+" 间",x,top+41,9,this.cream);
+            }
             this.Text(p.name,x,y+23,13,txt);
         } else {
             var r=p.room; var label="通路";
             if(r.tower) { label="高塔"; }
             else if(r.goal>=0) { label="终点"; }
+            else if(r.id=="sanctum") { label="星印殿"; }
             else if(p.exits>2) { label="岔路"; }
             if(p.boss>=0) {
                 label="首领";
@@ -727,6 +813,7 @@ export class View {
                 this.Text(label,x,y+9*z,10*z,this.gold);
             } else if(r.seats.Length>0) {
                 var col=this.dim; if(p.seat) { col=this.gold; }
+                if(chart.travel && p.seat) { label="可传送"; }
                 this.Sprite(56,x-15*z,y+15*z,0.28*z,col);
                 this.Text(label,x+8*z,y+9*z,10*z,col);
             } else {
@@ -774,8 +861,8 @@ export class View {
         this.Box(0,0,640,51,this.dark);
         this.Box(14,50,612,0.8,core.Color(0.82,0.74,0.54,0.61));
         this.Icon(6,33,26,1.07);
-        this.Text(chart.heading,107,26,19,this.gold);
-        this.Text(chart.sub,283,26,12,this.dim);
+        this.Text(chart.heading,124,26,17,this.gold);
+        this.Text(chart.sub,305,26,12,this.dim);
         this.Panel(422,14,63,28); this.Text("定位",453,28,12);
         this.Panel(494,14,32,28); this.Text("−",510,27,18);
         this.Panel(535,14,32,28); this.Text("+",551,27,18);
@@ -787,11 +874,18 @@ export class View {
         if(sel.here && chart.zoom>0 && g.section>0) { place=r.name+"  ·  "+r.names[g.section]; }
         var info="";
         if(chart.zoom==0) {
-            info="点击大关或放大，查看已到访的房间";
+            if(chart.travel) {
+                info="已点亮 "+text.FormatInt(sel.benches)+" 处长椅   ·   点击或按 "+key[4]+" 进入大关";
+            } else {
+                info="点击大关或放大，查看已到访的房间";
+            }
         } else {
             if(sel.boss>=0) {
                 info=g.book.names[sel.boss];
                 if(sel.cleared) { info+="  ·  已击败"; }
+            }
+            if(r.id=="sanctum") {
+                info="十二星印  "+text.FormatInt(g.SealLit())+" / "+text.FormatInt(g.atlas.sealBosses.Length);
             }
             if(r.tower) { info="纵向关卡"; }
             if(r.task!="") {
@@ -802,16 +896,41 @@ export class View {
             }
             if(r.seats.Length>0) {
                 if(info!="") { info+="    "; }
-                if(sel.seat) { info+="已点亮长椅"; } else { info+="有休息点"; }
+                if(sel.seat) {
+                    if(chart.travel && sel.spots.Length>1) {
+                        var spotNum=sel.spots[math.Clamp(chart.spotCursor,0,sel.spots.Length-1)]+1;
+                        info+="长椅 "+text.FormatInt(spotNum)+"（"+text.FormatInt(chart.spotCursor+1)+"/"+text.FormatInt(sel.spots.Length)+"）";
+                    } else { info+="已点亮长椅"; }
+                } else { info+="有休息点"; }
             }
             if(sel.neighbors!="") { info+="    通往 "+sel.neighbors; }
             if(info=="") { info="已到访"; }
         }
-        this.Text(place,137,294,15,this.gold);
-        this.Text(info,418,294,12,this.cream);
-        var help="方向键  选择";
-        if(chart.maxX>0 || chart.maxY>0) { help+="     拖动  平移"; }
-        this.Text(help+"      滚轮 / "+key[4]+" / "+key[5]+"  缩放      "+key[10]+"  定位      "+key[11]+" / Esc  关闭",320,333,12,this.dim);
+        if(chart.travel) {
+            var infoCol=this.cream;
+            if(chart.feedback!="") { info=chart.feedback; infoCol=core.Color(1,0.52,0.48); }
+            this.Text(place,115,294,14,this.gold);
+            this.Text(info,320,294,11.5,infoCol);
+            if(chart.zoom==0) {
+                this.Panel(526,280,94,28,true); this.Text("进入大关",573,294,12,this.gold);
+            } else if(sel.seat) {
+                if(sel.spots.Length>1) {
+                    this.Panel(432,280,86,28); this.Text("切换长椅",475,294,11,this.blue);
+                }
+                this.Panel(526,280,94,28,true); this.Text("传送至此",573,294,12,this.gold);
+            } else {
+                this.Panel(526,280,94,28); this.Text("不可传送",573,294,11,this.dim);
+            }
+            var travelHelp="方向键 / 点击  选择      "+key[4]+" / 再次点击  传送      "+key[5]+"  世界图      "+key[10]+"  定位      Esc  取消";
+            if(chart.zoom>0 && sel.spots.Length>1) { travelHelp="Tab / 切换按钮  换长椅      "+key[4]+"  传送      "+key[5]+"  世界图      Esc  取消"; }
+            this.Text(travelHelp,320,333,11.5,this.dim);
+        } else {
+            this.Text(place,137,294,15,this.gold);
+            this.Text(info,418,294,12,this.cream);
+            var help="方向键  选择";
+            if(chart.maxX>0 || chart.maxY>0) { help+="     拖动  平移"; }
+            this.Text(help+"      滚轮 / "+key[4]+" / "+key[5]+"  缩放      "+key[10]+"  定位      "+key[11]+" / Esc  关闭",320,333,12,this.dim);
+        }
     }
     def Menu(o:config.Settings) {
         this.Panel(82,34,476,292,true);
