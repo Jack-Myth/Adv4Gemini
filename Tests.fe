@@ -68,12 +68,21 @@ def TitleFlow() {
     t.Input("Escape",true,o,k); Check(!o.menu && t.active,"settings returns to title");
     t.Pointer(143,258,true,o); Check(t.quit,"exit click");
     var file=".work/title-test.json";
+    for(var i=0;i<9;i+=1) {
+        var sp=menu.SlotPath(file,i);
+        if(stdio.IO.Exists(sp)) { stdio.IO.RemoveFile(sp); }
+        if(stdio.IO.Exists(sp+".bak")) { stdio.IO.RemoveFile(sp+".bak"); }
+    }
     var g=w.World(); g.savePath=file; g.coins=123; g.Save();
     var previous=stdio.IO.ReadAllText(file);
+    var slot2Path=menu.SlotPath(file,1);
+    var g2=w.World(); g2.savePath=slot2Path; g2.coins=456; g2.Save();
     t=menu.Title(g,level);
-    Check(t.row==1,"default load");
+    Check(t.row==1 && t.slots.Length==9 && t.slots[0].coins==123 && t.slots[1].coins==456,"default load and 9 slots");
     t.Input("J",true,o,k);
-    Check(!t.active && t.game.coins==123 && !k.held[4],"load without attack");
+    Check(t.active && t.slotMode==2 && t.slotIndex==0,"open load slot picker");
+    t.Input("Right",true,o,k); t.Input("Enter",true,o,k);
+    Check(!t.active && t.slotMode==0 && t.game.coins==456 && !k.held[4],"load slot 2 without attack");
     t.game.coins=999;
     t.Input("Tab",true,o,k); Check(!o.menu && !t.paused,"tab no longer opens settings in-game");
     t.Input("Escape",true,o,k); Check(t.paused && t.pauseRow==0 && !o.menu,"esc opens pause menu");
@@ -87,13 +96,25 @@ def TitleFlow() {
     t.Input("Escape",true,o,k); Check(!t.paused && !t.active,"esc resumes from pause");
     t.Input("Escape",true,o,k); t.Input("Down",true,o,k); t.Input("Down",true,o,k);
     t.Input("Enter",true,o,k); t.Input("Right",true,o,k); t.Input("Enter",true,o,k);
-    Check(t.active && !t.paused && t.game.coins==123,"return restores checkpoint");
-    t.Pointer(143,156,true,o); Check(t.dialog==1 && !t.accept,"overwrite defaults to cancel");
+    Check(t.active && !t.paused && t.game.coins==456,"return restores checkpoint");
+    t.Pointer(143,156,true,o);
+    Check(t.slotMode==1 && t.slotIndex==2,"new game opens slot picker on first empty slot");
+    t.Input("Left",true,o,k); t.Input("Left",true,o,k);
+    t.Input("Enter",true,o,k);
+    Check(t.dialog==1 && !t.accept,"overwrite defaults to cancel");
     t.Pointer(264,208,true,o);
-    Check(t.active && stdio.IO.ReadAllText(file)==previous,"cancel overwrite");
+    Check(t.active && t.slotMode==1 && stdio.IO.ReadAllText(file)==previous,"cancel overwrite");
     t.Input("Enter",true,o,k); t.Input("D",true,o,k); t.Input("Enter",true,o,k);
-    Check(!t.active && t.game.coins==0 && t.game.saved && t.game.room.id=="path","new game");
+    Check(!t.active && t.game.coins==0 && t.game.saved && t.game.room.id=="path","new game in slot 1");
     Check(stdio.IO.ReadAllText(file+".bak")==previous && w.World(file).coins==0,"back up before replacing");
+    t=menu.Title(w.World(file,level),level);
+    t.Input("Enter",true,o,k);
+    Check(t.slotMode==2,"open load list for delete");
+    t.Input("Right",true,o,k);
+    t.Input("Delete",true,o,k);
+    Check(t.dialog==3 && !t.accept,"delete asks confirm");
+    t.Input("Right",true,o,k); t.Input("Enter",true,o,k);
+    Check(t.active && t.slotMode==2 && !stdio.IO.Exists(slot2Path) && !t.slots[1].exists,"delete slot 2");
 }
 def ChartFlow() {
     var g=w.World(); var k=w.KeyState(); var o=cfg.Settings();

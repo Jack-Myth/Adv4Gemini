@@ -198,22 +198,38 @@ def Play(app:rk.Application,view:v.View,menu:title.Title,o:settings.Settings,m:m
     }
 }
 
+def CleanupData(dataDir:string,saveBase:string,isMap:bool) {
+    try {
+        if(isMap && saveBase!="") {
+            for(var i=0;i<9;i+=1) {
+                var p=title.SlotPath(saveBase,i);
+                if(p!="" && stdio.IO.Exists(p)) { stdio.IO.RemoveFile(p); }
+                if(p!="" && stdio.IO.Exists(p+".bak")) { stdio.IO.RemoveFile(p+".bak"); }
+            }
+        }
+        if(dataDir!="" && stdio.IO.Exists(dataDir)) {
+            stdio.IO.RemoveAll(dataDir);
+        }
+    } catch(err) {}
+}
+
 def main() {
     var args=os.Args();
     var capture=args.Length>1 && args[0]=="capture";
     var smoke=args.Length>0 && args[0]=="smoke";
-    var settingsPath=""; var savePath="";
+    var isMap=args.Length>=2 && args[0]=="--map";
+    var dataDir=""; var settingsPath=""; var savePath="";
     if(!capture && !smoke) {
-        var dir=stdio.Paths.Join(os.GetEnv("LOCALAPPDATA"),"GeminiStarpath");
-        stdio.IO.CreateDirectories(dir);
-        settingsPath=stdio.Paths.Join(dir,"settings.json"); savePath=stdio.Paths.Join(dir,"save.json");
+        dataDir=stdio.Paths.Join(os.GetEnv("LOCALAPPDATA"),"GeminiStarpath");
+        stdio.IO.CreateDirectories(dataDir);
+        settingsPath=stdio.Paths.Join(dataDir,"settings.json"); savePath=stdio.Paths.Join(dataDir,"save.json");
     }
     var o=settings.Settings(settingsPath);
     var width=o.sizes[o.size];
     var app=rk.Application(width,width*9/16,"Gemini   /   晴星之旅","d3d11",capture || smoke);
     try {
         var level=app.Assets.Resolve("world.json");
-        if(args.Length>=2 && args[0]=="--map") {
+        if(isMap) {
             level=args[1]; savePath=level+".save.json";
         }
         var g:w.World;
@@ -230,8 +246,15 @@ def main() {
                 if(!m.ready) { o.error="音频设备不可用"; }
                 var menu=title.Title(g,level);
                 // External maps are direct launchers for level previews.
-                if(args.Length>=2 && args[0]=="--map" && !menu.unreadable) { menu.active=false; }
+                if(isMap && !menu.unreadable) { menu.active=false; }
                 try { Play(app,view,menu,o,m,smoke); } finally { m.Close(); }
+                if(!smoke) {
+                    if(o.screen) { app.Window.SetFullscreen(false); }
+                    var choice=app.Window.ShowMessageBox("清理数据",
+                        "关闭前是否清理磁盘上的游戏数据（包括所有存档与设置）？",
+                        "warning",["是","否"]);
+                    if(choice=="是") { CleanupData(dataDir,savePath,isMap); }
+                }
             }
         } finally { view.Close(); }
     } finally { app.Close(); }

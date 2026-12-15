@@ -65,7 +65,8 @@ def main() {
     Check(blocked.incompatible && !blocked.saved,"major version mismatch");
     var old=stdio.IO.ReadAllText(tmp);
     blocked.Save(); var title=menu.Title(blocked,"assets/world.json");
-    title.row=1; title.Choose(cfg.Settings());
+    var o=cfg.Settings();
+    title.row=1; title.Choose(o); title.Choose(o);
     Check(title.active && title.message!="" && stdio.IO.ReadAllText(tmp)==old,"load refused, save untouched");
     stdio.IO.WriteAllText(tmp,json.Stringify({version:blocked.saveMajor+1}));
     Check(w.World(tmp).incompatible,"future major version");

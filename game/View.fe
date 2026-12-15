@@ -708,23 +708,73 @@ export class View {
                 this.Icon(6,214-pulse,y,0.59);
                 col=this.gold;
             }
-            if(i==1 && !menu.game.saved) { col=core.Color(0.54,0.58,0.72); }
+            if(i==1 && !menu.hasValidSave) { col=core.Color(0.54,0.58,0.72); }
             this.Text(menu.labels[i],143,y,16,col);
         }
         var status=menu.message;
-        if(status=="" && menu.row==1) {
+        if(status=="" && menu.row==1 && menu.slotMode==0) {
+            var count=0;
+            for(var i=0;i<menu.slots.Length;i+=1) { if(menu.slots[i].valid) { count+=1; } }
             status="暂无存档";
-            if(menu.game.saved) {
-                status=menu.game.room.name+"   ·   已探索 "+text.FormatInt(menu.game.visited.Length)+" 间";
-            } else if(menu.game.incompatible) { status="存档版本不兼容，请开始新游戏"; }
-            else if(menu.unreadable) { status="存档读取失败"; }
+            if(count>0) {
+                status="已有 "+text.FormatInt(count)+" / "+text.FormatInt(menu.slotCount)+" 份存档";
+            } else if(menu.unreadable) { status="存在不可读存档，可进入读档列表删除"; }
         }
-        if(status!="") { this.Text(status,143,294,12,this.gold); }
+        if(status!="" && menu.slotMode==0) { this.Text(status,143,294,12,this.gold); }
         this.Text("W / S   选择       Enter   确认",143,331,11,this.dim);
+        if(menu.slotMode!=0) {
+            this.SlotPicker(menu);
+        }
         if(o.menu) {
             this.Box(0,0,640,360,core.Color(0.035,0.045,0.15,0.65));
             this.Menu(o);
         }
+    }
+    def SlotPicker(menu:title.Title) {
+        this.Box(0,0,640,360,core.Color(0.035,0.045,0.15,0.68));
+        this.Panel(50,30,540,300,true);
+        var heading="选择新游戏存档位";
+        if(menu.slotMode==2) { heading="读   取   存   档"; }
+        this.Text(heading,320,50,18,this.gold);
+        this.Panel(526,40,46,18,false);
+        this.Text("返回",549,49,10,this.dim);
+        var warnCol=core.Color(1,0.52,0.5);
+        for(var i=0;i<menu.slots.Length;i+=1) {
+            var s=menu.slots[i];
+            var colIdx=i%3; var rowIdx=math.Floor(i/3);
+            var cx=68+colIdx*172; var cy=74+rowIdx*74;
+            var sel=i==menu.slotIndex;
+            this.Panel(cx,cy,160,66,sel);
+            var titleCol=this.cream;
+            if(sel) { titleCol=this.gold; }
+            var titleTxt="存档 "+text.FormatInt(i+1);
+            if(s.valid && s.finished) { titleTxt+="  ★"; }
+            this.Text(titleTxt,cx+42,cy+15,12,titleCol);
+            if(menu.slotMode==2 && s.exists) {
+                this.c.FillRoundedRect((cx+124)*this.s,(cy+6)*this.s,30*this.s,16*this.s,3*this.s,core.Color(0.32,0.1,0.14,0.85));
+                this.c.StrokeRoundedRect((cx+124)*this.s,(cy+6)*this.s,30*this.s,16*this.s,3*this.s,warnCol,this.s*0.75);
+                this.Text("删除",cx+139,cy+14,9.5,warnCol);
+            }
+            if(s.valid) {
+                this.Text(s.roomName,cx+80,cy+35,12,this.cream);
+                this.Text("探索 "+text.FormatInt(s.visited)+" 间  ·  星砂 "+text.FormatInt(s.coins),cx+80,cy+52,9.5,this.blue);
+            } else if(s.incompatible) {
+                this.Text("版本不兼容",cx+80,cy+38,11,warnCol);
+                this.Text("可删除或覆盖",cx+80,cy+53,9.5,this.dim);
+            } else if(s.exists) {
+                this.Text("存档损坏",cx+80,cy+38,11,warnCol);
+                this.Text("可删除或覆盖",cx+80,cy+53,9.5,this.dim);
+            } else {
+                this.Text("空存档",cx+80,cy+41,11.5,this.dim);
+            }
+        }
+        var foot=menu.message;
+        if(foot!="") {
+            this.Text(foot,320,302,11,this.gold);
+        }
+        var help="方向键 / 点击   选择槽位      Enter   开始新游戏      Esc   返回";
+        if(menu.slotMode==2) { help="方向键 / 点击   选择      Enter   读取      Delete / X   删除      Esc   返回"; }
+        this.Text(help,320,318,10,this.dim);
     }
     def PauseMenu(menu:title.Title) {
         this.Box(0,0,640,360,core.Color(0.035,0.045,0.15,0.58));
@@ -742,10 +792,13 @@ export class View {
     def Confirm(menu:title.Title) {
         this.Box(0,0,640,360,core.Color(0.035,0.045,0.15,0.58));
         this.Panel(156,104,328,152,true);
-        var heading="开始新游戏？"; var detail="将替换当前进度，原存档会保留一份备份。";
-        var button="开始新游戏";
+        var slotNum=text.FormatInt(menu.slotIndex+1);
+        var heading="覆盖存档 "+slotNum+"？"; var detail="将替换该槽位进度，原存档会保留一份备份。";
+        var button="覆盖开始";
         if(menu.dialog==2) {
             heading="返回主界面？"; detail="上次存档之后的进度将会丢失。"; button="返回主界面";
+        } else if(menu.dialog==3) {
+            heading="删除存档 "+slotNum+"？"; detail="将永久删除该槽位存档，无法恢复。"; button="确认删除";
         }
         this.Text(heading,320,132,19,this.gold);
         this.Text(detail,320,164,12);
