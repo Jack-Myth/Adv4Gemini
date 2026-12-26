@@ -1,6 +1,6 @@
 param(
-    [string]$Feather = "$PSScriptRoot\..\..\ProjectFeather\dist\release",
-    [string]$Pack = "$PSScriptRoot\..\FeatherPack\out\featherpack.exe",
+    [string]$Feather = '',
+    [string]$Pack = '',
     [string]$FFmpeg = 'ffmpeg',
     [string]$ExtraPackArgs = '',
     [ValidateRange(0.01, 1.0)][double]$Distance = 1.0,
