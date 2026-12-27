@@ -2,6 +2,7 @@ import rk from "../src/RenderKit";
 import map from "./Map";
 import art from "./WorldArt";
 import math;
+import linalg;
 import render;
 
 export class Stage {
@@ -48,8 +49,8 @@ export class Stage {
     }
     def Plane(k:number,x:number,y:number,z:number,w:number,h:number) {
         var m=rk.Mesh(this.road.Geometry,this.layers[k]);
-        m.Scale=math.Vec3.Create(w,h,1);
-        m.Position=math.Vec3.Create(x,this.center-y,z);
+        m.Scale=linalg.Vec3.Create(w,h,1);
+        m.Position=linalg.Vec3.Create(x,this.center-y,z);
         this.scene.Add(m);
         return m;
     }
@@ -57,7 +58,7 @@ export class Stage {
     // cutout has the depth of its foot, including the transparent halo.
     def Billboard(k:number,x:number,y:number,z:number,w:number,h:number,lift:number) {
         var m=this.Plane(k,x,y-lift*this.cs,z-lift*this.sn,w,h);
-        m.Rotation=math.Vec3.Create(-this.pitch,0,0);
+        m.Rotation=linalg.Vec3.Create(-this.pitch,0,0);
     }
     def Decorate(r:map.Room,p:map.Ledge) {
         // Split the border evenly so the last tuft isn't squeezed into a sliver.
@@ -80,7 +81,7 @@ export class Stage {
         this.scene=rk.Scene(); this.id=r.id;
         this.layers[0].Map=this.scenery[r.skyIndex];
         this.backdrop=this.Plane(0,0,180,-960,1926,1084);
-        this.backdrop.Rotation=math.Vec3.Create(-this.pitch,0,0);
+        this.backdrop.Rotation=linalg.Vec3.Create(-this.pitch,0,0);
         for(var i=0;i<r.trees.Length;i+=1) {
             this.Plane(4,r.trees[i],149,-175,247,352);
         }
@@ -93,20 +94,20 @@ export class Stage {
             var middle=(p.nearZ+p.farZ)/2;
             var h=13; if(p.stone) { h=112; }
             var m=this.Plane(1,x,p.y,middle,w,p.nearZ-p.farZ);
-            m.Rotation=math.Vec3.Create(-math.Pi/2,0,0);
+            m.Rotation=linalg.Vec3.Create(-math.Pi/2,0,0);
             this.Plane(2,x,p.y+h/2,p.nearZ,w,h);
             for(var side=-1;side<=1;side+=2) {
                 var flank=this.Plane(2,x+side*w/2,p.y+h/2,middle,p.nearZ-p.farZ,h);
-                flank.Rotation=math.Vec3.Create(0,side*math.Pi/2,0);
+                flank.Rotation=linalg.Vec3.Create(0,side*math.Pi/2,0);
             }
         }
     }
     def Begin(r:map.Room,cam:number,t:number,lift:number) {
         if(this.id!=r.id) { this.Build(r); }
         this.lift=lift; this.world.cameraLift=lift;
-        this.camera.Position=math.Vec3.Create(cam+320,lift+this.distance*this.sn,this.distance*this.cs);
-        this.camera.Target=math.Vec3.Create(cam+320,lift,0);
-        this.backdrop.Position=math.Vec3.Create(cam+320,lift-2*this.distance*this.sn,-2*this.distance*this.cs);
+        this.camera.Position=linalg.Vec3.Create(cam+320,lift+this.distance*this.sn,this.distance*this.cs);
+        this.camera.Target=linalg.Vec3.Create(cam+320,lift,0);
+        this.backdrop.Position=linalg.Vec3.Create(cam+320,lift-2*this.distance*this.sn,-2*this.distance*this.cs);
         var pan=r.pan+cam*0.00039; var climb=1;
         if(r.width>1600) {
             pan=r.pan*0.36+0.64*math.Clamp(cam/(r.width-640),0,1);

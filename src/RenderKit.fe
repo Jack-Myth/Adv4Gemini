@@ -1,5 +1,6 @@
 import resources from "./core/Assets";
 import math;
+import linalg;
 import collections;
 import os;
 import text;
@@ -52,20 +53,20 @@ export def TorusGeometry(radius = 1, tube = 0.12, sides = 64, rows = 16) {
     return geo.RoundSurface(radius, tube, sides, rows);
 }
 
-export def BezierCurve(points: Array<math.Vec3>, segments = 32) {
+export def BezierCurve(points: Array<linalg.Vec3>, segments = 32) {
     return model.Bezier(points,segments);
 }
-export def CatmullRomCurve(points: Array<math.Vec3>, segments = 32) {
+export def CatmullRomCurve(points: Array<linalg.Vec3>, segments = 32) {
     return model.Spline(points,segments);
 }
-export def TubeGeometry(points: Array<math.Vec3>, radius = 0.1, sides = 12) {
+export def TubeGeometry(points: Array<linalg.Vec3>, radius = 0.1, sides = 12) {
     return model.Tube(points,radius,sides);
 }
-export def LatheGeometry(profile: Array<math.Vec3>, sides = 48) {
+export def LatheGeometry(profile: Array<linalg.Vec3>, sides = 48) {
     return model.Lathe(profile,sides);
 }
-export def ShapeGeometry(points: Array<math.Vec3>) { return model.Shape(points,0); }
-export def ExtrudeGeometry(points: Array<math.Vec3>, depth = 1) {
+export def ShapeGeometry(points: Array<linalg.Vec3>) { return model.Shape(points,0); }
+export def ExtrudeGeometry(points: Array<linalg.Vec3>, depth = 1) {
     if (depth<=0) { throw Error("expected positive extrusion depth"); }
     return model.Shape(points,depth);
 }
@@ -84,7 +85,7 @@ export def MeshGeometry(mesh: render.Mesh) {
 }
 
 export class Material {
-    var Color: math.Vec3;
+    var Color: linalg.Vec3;
     var Map: render.Texture;
     var Unlit = false;
     var Name: string;
@@ -102,7 +103,7 @@ export class Material {
     var Emission = 0;
 
     def Material(r = 1, g = 1, b = 1) {
-        this.Color = math.Vec3.Create(r,g,b);
+        this.Color = linalg.Vec3.Create(r,g,b);
         this.UV.SetLength(80);
         for (var i=0; i<10; i+=1) { this.SetUV(i); }
     }
@@ -135,7 +136,7 @@ export class StandardMaterial extend Material {
     var Iridescence = 0;
     var FilmThickness = 400;
     var FilmIOR = 1.3;
-    var Sheen: math.Vec3;
+    var Sheen: linalg.Vec3;
     var SheenRoughness = 0.5;
     var Clearcoat = 0;
     var ClearcoatRoughness = 0;
@@ -143,7 +144,7 @@ export class StandardMaterial extend Material {
     var IOR = 1.5;
     var Thickness = 0;
     var AttenuationDistance = 0;
-    var AttenuationColor: math.Vec3;
+    var AttenuationColor: linalg.Vec3;
     var Metalness = 0;
     var Roughness = 0.5;
     var OrmMap: render.Texture;
@@ -152,13 +153,13 @@ export class StandardMaterial extend Material {
     var OcclusionMap: render.Texture;
     var OcclusionStrength = 1;
     var EmissiveMap: render.Texture;
-    var Emissive: math.Vec3;
+    var Emissive: linalg.Vec3;
 
     def StandardMaterial(r = 1, g = 1, b = 1, metalness = 0, roughness = 0.5) {
         super(r,g,b);
-        this.Sheen = math.Vec3.Zero();
-        this.Emissive = math.Vec3.Zero();
-        this.AttenuationColor = math.Vec3.One();
+        this.Sheen = linalg.Vec3.Zero();
+        this.Emissive = linalg.Vec3.Zero();
+        this.AttenuationColor = linalg.Vec3.One();
         this.Metalness = metalness;
         this.Roughness = roughness;
     }
@@ -176,7 +177,7 @@ export class MirrorMaterial extend StandardMaterial {
 export class WaterMaterial extend MirrorMaterial {
     def WaterMaterial() {
         super();
-        this.Color = math.Vec3.Create(0.04,0.26,0.31);
+        this.Color = linalg.Vec3.Create(0.04,0.26,0.31);
         this.WaveStrength = 0.12;
         this.IOR = 1.333;
     }
@@ -267,7 +268,8 @@ export class ShaderMaterial extend Material {
                 if (this.parameters[i].Type != "Vec4" || this.parameters[i].Count != 1) {
                     throw Error("expected a single Vec4");
                 }
-                this.values[i] = [x,y,z,w];
+                var v = this.values[i];
+                v[0] = x; v[1] = y; v[2] = z; v[3] = w;
                 return;
             }
         }
@@ -277,7 +279,9 @@ export class ShaderMaterial extend Material {
     def Bind(skin: bool, instanced: bool) {
         this.Program.Bind(skin,this.AlphaMode == "BLEND",instanced);
         for (var i = 0; i < this.parameters.Length; i += 1) {
-            this.device.SetUniform(this.parameters[i],this.values[i]);
+            var v = this.values[i];
+            if (v.Length == 4) { this.device.SetUniform4(this.parameters[i],v[0],v[1],v[2],v[3]); }
+            else { this.device.SetUniform(this.parameters[i],v); }
         }
     }
 
@@ -331,7 +335,7 @@ export class AssetManager {
     def ReadBytes(path: string) { return stdio.IO.ReadAllBytes(this.Resolve(path)); }
     def LoadHdr(path: string) { return render.Texture.LoadHdr(this.device,this.Resolve(path)); }
     def LoadTexture(path: string) {
-        return render.Texture.CreateFromImage(this.device,render.Image.Decode(this.ReadBytes(path)));
+        return render.Texture.CreateFromImage(this.device,render.Image.Load(this.Resolve(path)));
     }
 
     def LoadShaderMaterial(vertex: string, fragment: string) {
@@ -375,8 +379,8 @@ export class Group extend anim.Transform {
         return null;
     }
 
-    def LocalToWorld(point: math.Vec3) { return this.WorldMatrix().TransformPoint(point); }
-    def WorldToLocal(point: math.Vec3) { return this.WorldMatrix().Inverse().TransformPoint(point); }
+    def LocalToWorld(point: linalg.Vec3) { return this.WorldMatrix().TransformPoint(point); }
+    def WorldToLocal(point: linalg.Vec3) { return this.WorldMatrix().Inverse().TransformPoint(point); }
 
     // For static attachments, bake the relative transform without decomposing
     // shear introduced by non-uniformly scaled parents.
@@ -385,9 +389,9 @@ export class Group extend anim.Transform {
         if (child.parent==this) { return; }
         var relative = this.WorldMatrix().Inverse().Mul(child.WorldMatrix());
         this.Add(child);
-        child.Position = math.Vec3.Zero();
-        child.Rotation = math.Vec3.Zero();
-        child.Scale = math.Vec3.One();
+        child.Position = linalg.Vec3.Zero();
+        child.Rotation = linalg.Vec3.Zero();
+        child.Scale = linalg.Vec3.One();
         child.Quaternion = null;
         child.Matrix = relative;
     }
@@ -419,17 +423,17 @@ export class Group extend anim.Transform {
 
     // Feather math objects are immutable. Replacing a local component or the
     // parent's world matrix invalidates this node, including after reparenting.
-    private var lastParent: math.Mat4;
-    private var lastPosition: math.Vec3;
-    private var lastRotation: math.Vec3;
-    private var lastScale: math.Vec3;
-    private var lastQuaternion: math.Quat;
-    private var lastMatrix: math.Mat4;
-    private var world: math.Mat4;
-    private var normal: math.Mat4;
+    private var lastParent: linalg.Mat4;
+    private var lastPosition: linalg.Vec3;
+    private var lastRotation: linalg.Vec3;
+    private var lastScale: linalg.Vec3;
+    private var lastQuaternion: linalg.Quat;
+    private var lastMatrix: linalg.Mat4;
+    private var world: linalg.Mat4;
+    private var normal: linalg.Mat4;
     var WorldVersion: number;
 
-    def UpdateWorld(parentWorld: math.Mat4): math.Mat4 {
+    def UpdateWorld(parentWorld: linalg.Mat4): linalg.Mat4 {
         if (this.world==null || parentWorld!=this.lastParent || this.Position!=this.lastPosition ||
             this.Rotation!=this.lastRotation || this.Scale!=this.lastScale ||
             this.Quaternion!=this.lastQuaternion || this.Matrix!=this.lastMatrix) {
@@ -448,7 +452,7 @@ export class Group extend anim.Transform {
         return this.world;
     }
 
-    def WorldMatrix(): math.Mat4 {
+    def WorldMatrix(): linalg.Mat4 {
         if (this.parent == null) { return this.UpdateWorld(null); }
         return this.UpdateWorld(this.parent.WorldMatrix());
     }
@@ -521,13 +525,13 @@ export class Shadow extend shadow.Settings {}
 export class Light extend Group {
     def Light() {
         super();
-        this.Color = math.Vec3.One();
-        this.Direction = math.Vec3.Create(0,0,-1);
+        this.Color = linalg.Vec3.One();
+        this.Direction = linalg.Vec3.Create(0,0,-1);
         this.OuterAngle = math.Pi/4;
     }
-    var Color: math.Vec3;
+    var Color: linalg.Vec3;
     var Intensity = 1;
-    var Direction: math.Vec3;
+    var Direction: linalg.Vec3;
     var Range = 0;
     var InnerAngle = 0;
     var OuterAngle: number;
@@ -548,11 +552,11 @@ export class PointLight extend Light {}
 export class SpotLight extend Light {}
 
 export class HemisphereLight extend Light {
-    var Ground: math.Vec3;
+    var Ground: linalg.Vec3;
     def HemisphereLight() {
         super();
-        this.Direction = math.Vec3.UnitY();
-        this.Ground = math.Vec3.Create(0.1,0.08,0.06);
+        this.Direction = linalg.Vec3.UnitY();
+        this.Ground = linalg.Vec3.Create(0.1,0.08,0.06);
     }
 }
 
@@ -563,7 +567,7 @@ export class RectAreaLight extend Light {
 
 export class Fog {
     var Mode = "exp2";
-    var Color: math.Vec3;
+    var Color: linalg.Vec3;
     var Near = 1;
     var Far = 80;
     var Density = 0.03;
@@ -571,11 +575,11 @@ export class Fog {
     var Falloff = 0.35;
     var Scattering = 0;
 
-    def Fog() { this.Color = math.Vec3.Create(0.58,0.69,0.82); }
+    def Fog() { this.Color = linalg.Vec3.Create(0.58,0.69,0.82); }
 }
 
 export class Atmosphere {
-    var SunDirection: math.Vec3;
+    var SunDirection: linalg.Vec3;
     var Intensity = 1;
     var Turbidity = 2;
     var Rayleigh = 1;
@@ -587,12 +591,12 @@ export class Atmosphere {
     // Equinox, local solar time. The sun moves from east (+X) to west.
     def SetTime(hour: number, sun: DirectionalLight = null) {
         var a = (hour-6)*math.Pi/12;
-        this.SunDirection = math.Vec3.Create(math.Cos(a),0.866*math.Sin(a),-0.5*math.Sin(a));
+        this.SunDirection = linalg.Vec3.Create(math.Cos(a),0.866*math.Sin(a),-0.5*math.Sin(a));
         if (sun!=null) {
             var altitude = math.Clamp(this.SunDirection.Y*3,0,1);
             sun.Direction = this.SunDirection.Scale(-1);
             sun.Intensity = 5*math.Pow(altitude,0.5);
-            sun.Color = math.Vec3.Create(1,0.32+0.64*altitude,0.1+0.8*altitude);
+            sun.Color = linalg.Vec3.Create(1,0.32+0.64*altitude,0.1+0.8*altitude);
         }
     }
 }
@@ -627,10 +631,10 @@ export def MotionBlur(shutter = 0.5, limit = 36) {
     return e;
 }
 
-export def Outline(width = 1, color: math.Vec3 = null) {
+export def Outline(width = 1, color: linalg.Vec3 = null) {
     var e = post.Effect("Outline");
     e.Radius = width;
-    e.Color = math.Vec3.Zero();
+    e.Color = linalg.Vec3.Zero();
     if (color!=null) { e.Color = color; }
     return e;
 }
@@ -713,20 +717,20 @@ export class Scene extend Group {
 // One palette per skinned node, shared by all of its primitives and both passes.
 export class Skeleton {
     var Joints: Array<Group> = [];
-    var InverseBind: Array<math.Mat4> = [];
+    var InverseBind: Array<linalg.Mat4> = [];
     private var matrices: ByteBuffer;
     private var palette: render.Texture;
     private var previous: render.Texture;
     private var stamp: number;
 
-    def Skeleton(joints: Array<Group>, inverseBind: Array<math.Mat4>) {
+    def Skeleton(joints: Array<Group>, inverseBind: Array<linalg.Mat4>) {
         if (joints.Length == 0 || joints.Length != inverseBind.Length) { throw Error("invalid skeleton"); }
         this.Joints = joints;
         this.InverseBind = inverseBind;
         this.matrices = ByteBuffer(64*joints.Length);
     }
 
-    def Update(d: render.Device, world: math.Mat4, frame: number, motion: bool) {
+    def Update(d: render.Device, world: linalg.Mat4, frame: number, motion: bool) {
         if (this.stamp != frame || this.palette == null || this.palette.IsDisposed()) {
             var inverse = world.Inverse();
             for (var i=0; i<this.Joints.Length; i+=1) {
@@ -775,7 +779,7 @@ export class Skeleton {
 export class Mesh extend Group {
     var Highlighted = false;
     var LastMotionFrame = -1;
-    var LastMotionWorld: math.Mat4;
+    var LastMotionWorld: linalg.Mat4;
     var LastWeights: Array<number> = [];
     var Skin: Skeleton;
     var FirstIndex = 0;
@@ -786,13 +790,13 @@ export class Mesh extend Group {
     var FrustumCulled = true;
     // Exclude distant backdrops from depth-based post effects.
     var WriteGeometry = true;
-    private var lastWorld: math.Mat4;
+    private var lastWorld: linalg.Mat4;
     private var lastGeometry: geo.Geometry;
     private var bounds: spatial.Bounds;
     private var parity: number;
-    private var parityWorld: math.Mat4;
+    private var parityWorld: linalg.Mat4;
 
-    def Winding(m: math.Mat4) {
+    def Winding(m: linalg.Mat4) {
         if (this.parityWorld!=m) {
             this.parityWorld = m;
             this.parity = Handedness(m);
@@ -800,7 +804,7 @@ export class Mesh extend Group {
         return this.parity;
     }
 
-    def BoundsAt(m: math.Mat4): spatial.Bounds {
+    def BoundsAt(m: linalg.Mat4): spatial.Bounds {
         var g = this.Geometry;
         if (this.Skin!=null) { return this.Skin.WorldBounds(g.DeformedBounds(this.Weights)); }
         if (g.MorphCount!=0) { return g.DeformedBounds(this.Weights).Transform(m); }
@@ -823,11 +827,11 @@ export class Mesh extend Group {
 // in the box tree is recomputed once even when many entries change together.
 export class InstancedMesh extend Mesh {
     private var data: ByteBuffer;
-    private var matrices: Array<math.Mat4> = [];
+    private var matrices: Array<linalg.Mat4> = [];
     private var tree: Array<spatial.Bounds> = [];
     private var base = 1;
     private var estimate: spatial.Bounds;
-    private var previous: math.Mat4;
+    private var previous: linalg.Mat4;
     private var source: geo.Geometry;
 
     def InstancedMesh(geometry: geo.Geometry, material: Material, count: number) {
@@ -840,8 +844,8 @@ export class InstancedMesh extend Mesh {
         this.matrices.SetLength(count);
         while (this.base<count) { this.base *= 2; }
         this.tree.SetLength(this.base*2);
-        var identity = math.Mat4.Identity();
-        var white = math.Vec4.Create(1,1,1,1);
+        var identity = linalg.Mat4.Identity();
+        var white = linalg.Vec4.Create(1,1,1,1);
         for (var i=0; i<count; i+=1) {
             this.matrices[i] = identity;
             identity.WriteToBuffer(this.data,i*80);
@@ -855,12 +859,12 @@ export class InstancedMesh extend Mesh {
         if (index<0 || index>=this.Count() || index!=math.Floor(index)) { throw Error("invalid instance index"); }
     }
 
-    def SetColorAt(index: number, rgb: math.Vec3, opacity = 1) {
+    def SetColorAt(index: number, rgb: linalg.Vec3, opacity = 1) {
         this.CheckIndex(index);
-        math.Vec4.Create(rgb.X,rgb.Y,rgb.Z,opacity).WriteToBuffer(this.data,index*80+64);
+        linalg.Vec4.Create(rgb.X,rgb.Y,rgb.Z,opacity).WriteToBuffer(this.data,index*80+64);
     }
 
-    def SetMatrixAt(index: number, local: math.Mat4) {
+    def SetMatrixAt(index: number, local: linalg.Mat4) {
         this.CheckIndex(index);
         if (local.Get(3,0)!=0 || local.Get(3,1)!=0 || local.Get(3,2)!=0 || local.Get(3,3)!=1) {
             throw Error("expected affine instance matrix");
@@ -895,7 +899,7 @@ export class InstancedMesh extend Mesh {
         return this.tree[node];
     }
 
-    override def BoundsAt(m: math.Mat4): spatial.Bounds {
+    override def BoundsAt(m: linalg.Mat4): spatial.Bounds {
         if (this.previous!=m || this.tree[1]==null) {
             this.estimate = this.Box(1).Transform(m);
             this.previous = m;
@@ -904,7 +908,7 @@ export class InstancedMesh extend Mesh {
     }
 
     private var motionStream: ByteBuffer;
-    private var prior: Array<math.Mat4> = [];
+    private var prior: Array<linalg.Mat4> = [];
 
     def SubmitMotion(device: render.Device, valid: bool) {
         if (this.motionStream==null) {
@@ -937,22 +941,22 @@ export def ScreenRay(camera: cam.Camera, x: number, y: number, viewport: pick.Vi
     return pick.Screen(camera,x,y,viewport);
 }
 
-export def Ray(origin: math.Vec3, direction: math.Vec3, near = 0, far = 1e30) {
+export def Ray(origin: linalg.Vec3, direction: linalg.Vec3, near = 0, far = 1e30) {
     return pick.Ray(origin,direction,near,far);
 }
 
 export class Intersection extend pick.Contact {
     var Object: Group;
     var PrimitiveIndex = -1;
-    var Point: math.Vec3;
+    var Point: linalg.Vec3;
     var InstanceId = -1;
     def Intersection(far: number) { super(far); }
 }
 
-def Handedness(m: math.Mat4) {
-    var x = m.TransformDirection(math.Vec3.UnitX());
-    var y = m.TransformDirection(math.Vec3.UnitY());
-    var z = m.TransformDirection(math.Vec3.UnitZ());
+def Handedness(m: linalg.Mat4) {
+    var x = m.TransformDirection(linalg.Vec3.UnitX());
+    var y = m.TransformDirection(linalg.Vec3.UnitY());
+    var z = m.TransformDirection(linalg.Vec3.UnitZ());
     return math.Sign(x.Cross(y).Dot(z));
 }
 
@@ -992,8 +996,8 @@ export class Raycaster {
 
     private def TestPrimitives(batch: Primitives, ray: pick.Ray, query: RayQuery) {
         var world = batch.WorldMatrix();
-        var sx = world.TransformDirection(math.Vec3.UnitX()).Length();
-        var sy = world.TransformDirection(math.Vec3.UnitY()).Length();
+        var sx = world.TransformDirection(linalg.Vec3.UnitX()).Length();
+        var sy = world.TransformDirection(linalg.Vec3.UnitY()).Length();
         for (var i=0; i<batch.Items.Length; i+=1) {
             var item = batch.Items[i];
             var a = world.TransformPoint(item.Position);
@@ -1016,7 +1020,7 @@ export class Raycaster {
     private def Test(mesh: Mesh, ray: pick.Ray, query: RayQuery) {
         var world = mesh.WorldMatrix();
         if (!ray.Intersects(mesh.BoundsAt(world),query.Limit)) { return; }
-        var bones: Array<math.Mat4> = [];
+        var bones: Array<linalg.Mat4> = [];
         if (mesh.Skin!=null) {
             for (var j=0; j<mesh.Skin.Joints.Length; j+=1) {
                 bones.Add(mesh.Skin.Joints[j].WorldMatrix().Mul(mesh.Skin.InverseBind[j]));
@@ -1046,7 +1050,7 @@ export class Raycaster {
         if (node is Mesh) { this.Test(node as Mesh,ray,query); }
         if (node is Primitives) { this.TestPrimitives(node as Primitives,ray,query); }
         if (node is LOD) {
-            var distance = node.WorldMatrix().TransformPoint(math.Vec3.Zero()).Sub(ray.Eye).Length();
+            var distance = node.WorldMatrix().TransformPoint(linalg.Vec3.Zero()).Sub(ray.Eye).Length();
             this.Visit((node as LOD).Select(distance),ray,query);
             return;
         }
@@ -1116,7 +1120,7 @@ def ImportMaterial(assets: gltf.Assets, data: object) {
     var factor = gltf.List(p,"baseColorFactor");
     if (factor.Length != 0) {
         if (factor.Length != 4) { throw Error("invalid base color"); }
-        m.Color = math.Vec3.Create(Srgb(factor[0] as number),Srgb(factor[1] as number),Srgb(factor[2] as number));
+        m.Color = linalg.Vec3.Create(Srgb(factor[0] as number),Srgb(factor[1] as number),Srgb(factor[2] as number));
         m.Opacity = factor[3] as number;
     }
     assets.Transform(p,"baseColorTexture",m.UV,0);
@@ -1143,7 +1147,7 @@ def ImportMaterial(assets: gltf.Assets, data: object) {
     var volume = gltf.Object(ext,"KHR_materials_volume");
     m.Thickness = gltf.Number(volume,"thicknessFactor");
     m.AttenuationDistance = gltf.Number(volume,"attenuationDistance");
-    m.AttenuationColor = gltf.Vector(volume,"attenuationColor",math.Vec3.One());
+    m.AttenuationColor = gltf.Vector(volume,"attenuationColor",linalg.Vec3.One());
     m.ClearcoatMap = assets.Texture(coat,"clearcoatTexture");
     assets.Transform(coat,"clearcoatTexture",m.UV,5);
     m.ClearcoatRoughnessMap = assets.Texture(coat,"clearcoatRoughnessTexture");
@@ -1156,7 +1160,7 @@ def ImportMaterial(assets: gltf.Assets, data: object) {
     assets.Transform(volume,"thicknessTexture",m.UV,9);
     m.ClearcoatNormalScale = gltf.Number(gltf.Object(coat,"clearcoatNormalTexture"),"scale",1);
     var shine = gltf.Object(ext,"KHR_materials_sheen");
-    m.Sheen = gltf.Vector(shine,"sheenColorFactor",math.Vec3.Zero());
+    m.Sheen = gltf.Vector(shine,"sheenColorFactor",linalg.Vec3.Zero());
     m.SheenRoughness = gltf.Number(shine,"sheenRoughnessFactor");
     var film = gltf.Object(ext,"KHR_materials_iridescence");
     m.Iridescence = gltf.Number(film,"iridescenceFactor");
@@ -1166,7 +1170,7 @@ def ImportMaterial(assets: gltf.Assets, data: object) {
     m.Anisotropy = gltf.Number(brush,"anisotropyStrength");
     m.AnisotropyRotation = gltf.Number(brush,"anisotropyRotation");
     var glow = gltf.Object(ext,"KHR_materials_emissive_strength");
-    m.Emissive = gltf.Vector(data,"emissiveFactor",math.Vec3.Zero()).Scale(gltf.Number(glow,"emissiveStrength",1));
+    m.Emissive = gltf.Vector(data,"emissiveFactor",linalg.Vec3.Zero()).Scale(gltf.Number(glow,"emissiveStrength",1));
     m.EmissiveMap = assets.Texture(data,"emissiveTexture");
     m.Unlit = !(json.GetOrDefault(ext,"KHR_materials_unlit") is null);
     m.DoubleSided = json.GetOrDefault(data,"doubleSided",false) as bool;
@@ -1192,7 +1196,7 @@ def ImportLight(root: object, ext: object): Light {
         light.OuterAngle = gltf.Number(cone,"outerConeAngle",math.Pi/4);
     } else { throw Error("unsupported glTF light type "+kind); }
     light.Name = gltf.Text(src,"name");
-    light.Color = gltf.Vector(src,"color",math.Vec3.One());
+    light.Color = gltf.Vector(src,"color",linalg.Vec3.One());
     light.Intensity = gltf.Number(src,"intensity",1);
     if (kind!="directional" && !(json.GetOrDefault(src,"range") is null)) {
         light.Range = gltf.Number(src,"range");
@@ -1240,7 +1244,7 @@ class Importer {
         var skin = gltf.List(this.assets.Root,"skins")[index] as object;
         var ids = gltf.List(skin,"joints");
         var joints: Array<Group> = [];
-        var binds: Array<math.Mat4> = [];
+        var binds: Array<linalg.Mat4> = [];
         var matrices = gltf.Number(skin,"inverseBindMatrices",-1);
         var values: Array<number> = [];
         if (matrices != -1) {
@@ -1251,8 +1255,8 @@ class Importer {
             var joint = this.nodes[ids[i] as number] as Group;
             if (joint == null || joints.Contains(joint)) { throw Error("invalid glTF skin joint"); }
             joints.Add(joint);
-            if (matrices == -1) { binds.Add(math.Mat4.Identity()); }
-            else { binds.Add(math.Mat4.FromArray(values.Slice(i*16,16))); }
+            if (matrices == -1) { binds.Add(linalg.Mat4.Identity()); }
+            else { binds.Add(linalg.Mat4.FromArray(values.Slice(i*16,16))); }
         }
         var skeleton = Skeleton(joints,binds);
         this.Model.OwnSkin(skeleton);
@@ -1305,14 +1309,14 @@ class Importer {
         node.Name = gltf.Text(src,"name");
         var matrix = gltf.List(src,"matrix");
         if (matrix.Length > 0) {
-            node.Matrix = math.Mat4.FromArray(matrix);
+            node.Matrix = linalg.Mat4.FromArray(matrix);
         } else {
             node.Position = gltf.Vector(src,"translation",node.Position);
             node.Scale = gltf.Vector(src,"scale",node.Scale);
             var q = gltf.List(src,"rotation");
             if (q.Length > 0) {
                 if (q.Length != 4) { throw Error("invalid glTF rotation"); }
-                node.Quaternion = math.Quat.Create(q[0] as number,q[1] as number,q[2] as number,q[3] as number).Normalize();
+                node.Quaternion = linalg.Quat.Create(q[0] as number,q[1] as number,q[2] as number,q[3] as number).Normalize();
             }
         }
         parent.Add(node);
@@ -1510,14 +1514,14 @@ export class Primitives extend Group {
 
     def Clear() { this.Items.SetLength(0); }
 
-    def Point(p: math.Vec3, color: math.Vec3, opacity = 1) {
+    def Point(p: linalg.Vec3, color: linalg.Vec3, opacity = 1) {
         if (this.Kind!="points") { throw Error("expected points"); }
         var item = prim.Particle(p,color,opacity,0);
         this.Items.Add(item);
         return item;
     }
 
-    def Line(a: math.Vec3, b: math.Vec3, color: math.Vec3, opacity = 1) {
+    def Line(a: linalg.Vec3, b: linalg.Vec3, color: linalg.Vec3, opacity = 1) {
         if (this.Kind!="lines") { throw Error("expected lines"); }
         var item = prim.Particle(a,color,opacity,0);
         item.End = b;
@@ -1525,14 +1529,14 @@ export class Primitives extend Group {
         return item;
     }
 
-    def Sprite(p: math.Vec3, size: number, color: math.Vec3, opacity = 1) {
+    def Sprite(p: linalg.Vec3, size: number, color: linalg.Vec3, opacity = 1) {
         if (this.Kind!="sprites" || size<=0) { throw Error("expected sprites and a positive size"); }
         var item = prim.Particle(p,color,opacity,size);
         this.Items.Add(item);
         return item;
     }
 
-    def Emit(p: math.Vec3, velocity: math.Vec3, lifetime: number, size: number, color: math.Vec3, opacity = 1) {
+    def Emit(p: linalg.Vec3, velocity: linalg.Vec3, lifetime: number, size: number, color: linalg.Vec3, opacity = 1) {
         if (lifetime<=0) { throw Error("expected positive particle lifetime"); }
         var particle = this.Sprite(p,size,color,opacity);
         particle.Velocity = velocity;
@@ -1540,7 +1544,7 @@ export class Primitives extend Group {
         return particle;
     }
 
-    def Update(dt: number, acceleration: math.Vec3 = null) {
+    def Update(dt: number, acceleration: linalg.Vec3 = null) {
         if (!math.IsFinite(dt) || dt<0) { throw Error("invalid particle timestep"); }
         var used = 0;
         for (var i=0; i<this.Items.Length; i+=1) {
@@ -1574,7 +1578,7 @@ export class Helpers extend Primitives {
     var LightSize = 0.35;
     var CameraRef: cam.Camera;
     var Selection: Mesh;
-    private var inverse: math.Mat4;
+    private var inverse: linalg.Mat4;
     private var visited: Array<Skeleton> = [];
 
     def Helpers(root: Group) {
@@ -1583,11 +1587,11 @@ export class Helpers extend Primitives {
         this.DepthTest = false;
     }
 
-    private def Segment(a: math.Vec3, b: math.Vec3, color: math.Vec3) {
+    private def Segment(a: linalg.Vec3, b: linalg.Vec3, color: linalg.Vec3) {
         this.Line(this.inverse.TransformPoint(a),this.inverse.TransformPoint(b),color);
     }
 
-    private def Box(corners: Array<math.Vec3>, color: math.Vec3) {
+    private def Box(corners: Array<linalg.Vec3>, color: linalg.Vec3) {
         for (var i=0; i<4; i+=1) {
             var j = (i+1)%4;
             this.Segment(corners[i],corners[j],color);
@@ -1597,7 +1601,7 @@ export class Helpers extend Primitives {
     }
 
     private def Frustum(camera: cam.Camera, aspect: number) {
-        var corners: Array<math.Vec3> = [];
+        var corners: Array<linalg.Vec3> = [];
         var inv = camera.Projection(aspect,true).Mul(camera.View()).Inverse();
         var forward = camera.Target.Sub(camera.Position).Normalize();
         for (var i=0; i<4; i+=1) {
@@ -1605,7 +1609,7 @@ export class Helpers extend Primitives {
             var y = -1;
             if (i==1 || i==2) { x = 1; }
             if (i>=2) { y = 1; }
-            corners.Add(inv.TransformPoint(math.Vec3.Create(x,y,-1)));
+            corners.Add(inv.TransformPoint(linalg.Vec3.Create(x,y,-1)));
         }
         var distance = math.Max(0,math.Min(camera.Far,this.CameraDepth)-camera.Near);
         for (var i=0; i<4; i+=1) {
@@ -1613,16 +1617,16 @@ export class Helpers extend Primitives {
             if (camera.OrthoHeight==0) { ray = corners[i].Sub(camera.Position); }
             corners.Add(corners[i].Add(ray.Scale(distance/ray.Dot(forward))));
         }
-        this.Box(corners,math.Vec3.Create(0.1,0.71,1));
+        this.Box(corners,linalg.Vec3.Create(0.1,0.71,1));
     }
 
     private def Lamp(light: Light) {
         var world = light.WorldMatrix();
-        var p = world.TransformPoint(math.Vec3.Zero());
-        var axis = math.Vec3.UnitZ();
+        var p = world.TransformPoint(linalg.Vec3.Zero());
+        var axis = linalg.Vec3.UnitZ();
         if (!(light is PointLight)) { axis = world.TransformDirection(light.Direction).Normalize(); }
-        var up = math.Vec3.UnitY();
-        if (math.Abs(axis.Y)>0.95) { up = math.Vec3.UnitX(); }
+        var up = linalg.Vec3.UnitY();
+        if (math.Abs(axis.Y)>0.95) { up = linalg.Vec3.UnitX(); }
         var right = up.Cross(axis).Normalize();
         up = axis.Cross(right);
         var center = p;
@@ -1653,19 +1657,19 @@ export class Helpers extend Primitives {
     private def Rig(skin: Skeleton) {
         if (this.visited.Contains(skin)) { return; }
         this.visited.Add(skin);
-        var color = math.Vec3.Create(0.02,1.8,1.3);
+        var color = linalg.Vec3.Create(0.02,1.8,1.3);
         for (var i=0; i<skin.Joints.Length; i+=1) {
             var joint = skin.Joints[i];
-            var p = joint.WorldMatrix().TransformPoint(math.Vec3.Zero());
+            var p = joint.WorldMatrix().TransformPoint(linalg.Vec3.Zero());
             var parent = joint.Parent();
             while (parent!=null && !skin.Joints.Contains(parent)) { parent = parent.Parent(); }
             if (parent!=null) {
-                var q = parent.WorldMatrix().TransformPoint(math.Vec3.Zero());
+                var q = parent.WorldMatrix().TransformPoint(linalg.Vec3.Zero());
                 var length = p.Sub(q).Length();
                 if (length>0) {
                     var axis = p.Sub(q).Normalize();
-                    var basis = math.Vec3.UnitZ();
-                    if (math.Abs(axis.Z)>0.95) { basis = math.Vec3.UnitX(); }
+                    var basis = linalg.Vec3.UnitZ();
+                    if (math.Abs(axis.Z)>0.95) { basis = linalg.Vec3.UnitX(); }
                     var offset = axis.Cross(basis).Normalize().Scale(length*0.09);
                     var mid = q.Add(p.Sub(q).Scale(0.25));
                     this.Segment(q,mid.Add(offset),color);
@@ -1675,8 +1679,8 @@ export class Helpers extend Primitives {
                 }
             }
             var r = this.AxisSize*0.03;
-            var dx = math.Vec3.UnitX().Scale(r);
-            var dy = math.Vec3.UnitY().Scale(r);
+            var dx = linalg.Vec3.UnitX().Scale(r);
+            var dy = linalg.Vec3.UnitY().Scale(r);
             this.Segment(p.Sub(dx),p.Add(dx),color);
             this.Segment(p.Sub(dy),p.Add(dy),color);
         }
@@ -1702,19 +1706,19 @@ export class Helpers extend Primitives {
         this.visited.SetLength(0);
         if (this.Axes) {
             var m = this.Root.WorldMatrix();
-            var o = m.TransformPoint(math.Vec3.Zero());
-            this.Segment(o,m.TransformPoint(math.Vec3.UnitX().Scale(this.AxisSize)),math.Vec3.Create(1,0.06,0.03));
-            this.Segment(o,m.TransformPoint(math.Vec3.UnitY().Scale(this.AxisSize)),math.Vec3.Create(0.12,1,0.25));
-            this.Segment(o,m.TransformPoint(math.Vec3.UnitZ().Scale(this.AxisSize)),math.Vec3.Create(0.02,0.38,1));
+            var o = m.TransformPoint(linalg.Vec3.Zero());
+            this.Segment(o,m.TransformPoint(linalg.Vec3.UnitX().Scale(this.AxisSize)),linalg.Vec3.Create(1,0.06,0.03));
+            this.Segment(o,m.TransformPoint(linalg.Vec3.UnitY().Scale(this.AxisSize)),linalg.Vec3.Create(0.12,1,0.25));
+            this.Segment(o,m.TransformPoint(linalg.Vec3.UnitZ().Scale(this.AxisSize)),linalg.Vec3.Create(0.02,0.38,1));
         }
         if (this.Selection!=null) {
             var box = this.Selection.BoundsAt(this.Selection.WorldMatrix());
             var a = box.Min;
             var b = box.Max;
-            var corners: Array<math.Vec3> = [a,math.Vec3.Create(b.X,a.Y,a.Z),math.Vec3.Create(b.X,b.Y,a.Z),
-                math.Vec3.Create(a.X,b.Y,a.Z),math.Vec3.Create(a.X,a.Y,b.Z),math.Vec3.Create(b.X,a.Y,b.Z),
-                b,math.Vec3.Create(a.X,b.Y,b.Z)];
-            this.Box(corners,math.Vec3.Create(1,0.76,0.15));
+            var corners: Array<linalg.Vec3> = [a,linalg.Vec3.Create(b.X,a.Y,a.Z),linalg.Vec3.Create(b.X,b.Y,a.Z),
+                linalg.Vec3.Create(a.X,b.Y,a.Z),linalg.Vec3.Create(a.X,a.Y,b.Z),linalg.Vec3.Create(b.X,a.Y,b.Z),
+                b,linalg.Vec3.Create(a.X,b.Y,b.Z)];
+            this.Box(corners,linalg.Vec3.Create(1,0.76,0.15));
         }
         if (this.Cameras && this.CameraRef!=null) { this.Frustum(this.CameraRef,aspect); }
         if (this.Bones || this.Cameras || this.Lights) { this.Inspect(this.Root,aspect); }
@@ -1728,17 +1732,31 @@ class DrawItem {
     var Caster: bool;
     var Bounds: spatial.Bounds;
     var Item: Mesh;
-    var World: math.Mat4;
+    var World: linalg.Mat4;
     var Receive: bool;
     var Z: number;
-    def DrawItem(item: Mesh, world: math.Mat4, receive: bool, caster: bool) {
+    def DrawItem(item: Mesh, world: linalg.Mat4, receive: bool, caster: bool) {
+        this.Reset(item, world, receive, caster);
+    }
+    def Reset(item: Mesh, world: linalg.Mat4, receive: bool, caster: bool) {
+        this.Batch = null;
+        this.Index = 0;
+        this.Z = 0;
         this.World = world;
-        if (item==null) { return; }
+        if (item==null) {
+            this.Item = null;
+            this.Glass = false;
+            this.Caster = false;
+            this.Bounds = null;
+            this.Receive = false;
+            return;
+        }
         this.Glass = item.Surface is StandardMaterial && !item.Surface.Unlit &&
                      (item.Surface as StandardMaterial).Transmission>0;
         if (item.Surface is ShaderMaterial) { this.Glass = (item.Surface as ShaderMaterial).SceneColor; }
         this.Caster = !this.Glass && caster && item.Surface.AlphaMode!="BLEND";
         if (item.FrustumCulled) { this.Bounds = item.BoundsAt(world); }
+        else { this.Bounds = null; }
         this.Item = item; this.Receive = receive;
     }
 }
@@ -1758,7 +1776,7 @@ export class Renderer {
     var WorldUpdates: number;
     var Culled: number;
     var ShadowCulled: number;
-    private var view: math.Mat4;
+    private var view: linalg.Mat4;
     private var uvRows: render.Uniform;
     private var layers: render.Uniform;
     private var flags: render.Uniform;
@@ -1782,6 +1800,19 @@ export class Renderer {
     private var sampler: render.Uniform;
     private var white: render.Texture;
     private var matrix: ByteBuffer;
+    private var viewBuf: ByteBuffer;
+    private var projBuf: ByteBuffer;
+    private var emptyAir: Array<number> = [];
+    private var mirrorAir: Array<number> = [];
+    private var airBuf: Array<number> = [];
+    private var layerBuf: Array<number> = [];
+    private var itemPool: Array<DrawItem> = [];
+    private var itemCount = 0;
+    private var vpMat: linalg.Mat4;
+    private var mainFrustum: spatial.Frustum;
+    private var lightPos: linalg.Vec3;
+    private var lightAxis: linalg.Vec3;
+    private var lightSide: linalg.Vec3;
     private var settings: render.Uniform;
     private var effects: lighting.Lighting;
     private var snapshot: render.Texture;
@@ -1830,11 +1861,35 @@ export class Renderer {
         pixel.Clear(255,255,255,255);
         this.white = render.Texture.CreateFromImage(device,pixel);
         this.matrix = ByteBuffer(64);
+        this.viewBuf = ByteBuffer(64);
+        this.projBuf = ByteBuffer(64);
+        this.emptyAir.SetLength(24);
+        this.mirrorAir.SetLength(24);
+        this.airBuf.SetLength(24);
+        this.layerBuf.SetLength(24);
+        this.vpMat = linalg.Mat4.Identity();
+        this.mainFrustum = spatial.Frustum(this.vpMat);
+        this.lightPos = linalg.Vec3.Zero();
+        this.lightAxis = linalg.Vec3.UnitZ();
+        this.lightSide = linalg.Vec3.Zero();
+    }
+
+    private def AllocItem(item: Mesh, world: linalg.Mat4, receive: bool, caster: bool): DrawItem {
+        var idx = this.itemCount;
+        this.itemCount = idx + 1;
+        if (idx < this.itemPool.Length) {
+            var entry = this.itemPool[idx];
+            entry.Reset(item, world, receive, caster);
+            return entry;
+        }
+        var created = DrawItem(item, world, receive, caster);
+        this.itemPool.Add(created);
+        return created;
     }
 
     def InvalidateEnvironment() { this.effects.InvalidateEnvironment(); }
 
-    private def BindDeformation(mesh: Mesh, world: math.Mat4) {
+    private def BindDeformation(mesh: Mesh, world: linalg.Mat4) {
         var g = mesh.Geometry;
         var joints = 0;
         var d = this.device;
@@ -1849,7 +1904,7 @@ export class Renderer {
             d.SetTexture(7,this.deltas,g.Targets(d));
             d.SetUniform(this.weights,this.values);
         } else { d.SetTexture(7,this.deltas,this.white); }
-        d.SetUniform(this.deform,[g.MorphCount,g.Vertices.Length/g.Format.Stride,joints,0]);
+        d.SetUniform4(this.deform,g.MorphCount,g.Vertices.Length/g.Format.Stride,joints,0);
     }
 
     def NormalDepthTexture(): render.Texture {
@@ -1864,11 +1919,11 @@ export class Renderer {
 
     def HasHistory() { return this.composer.HistoryValid; }
 
-    private def BindMotion(mesh: Mesh, world: math.Mat4) {
+    private def BindMotion(mesh: Mesh, world: linalg.Mat4) {
         var d = this.device;
         var c = this.composer;
         var valid = c.HistoryValid && mesh.LastMotionFrame==renderSerial-1;
-        var mvp = math.Mat4.Identity();
+        var mvp = linalg.Mat4.Identity();
         var modelView = mvp;
         var active = 0;
         if (valid) {
@@ -1878,8 +1933,8 @@ export class Renderer {
         }
         mvp.WriteToBuffer(this.matrix);
         d.SetUniform(this.oldMVP,this.matrix);
-        d.SetUniform(this.oldDepth,[-modelView.Get(2,0),-modelView.Get(2,1),-modelView.Get(2,2),-modelView.Get(2,3)]);
-        d.SetUniform(this.velocity,[1/c.Motion.Texture.Width,1/c.Motion.Texture.Height,active,0]);
+        d.SetUniform4(this.oldDepth,-modelView.m2,-modelView.m6,-modelView.m10,-modelView.m14);
+        d.SetUniform4(this.velocity,1/c.Motion.Texture.Width,1/c.Motion.Texture.Height,active,0);
         if (mesh.Geometry.RequiredJoints>0) {
             if (mesh.Skin!=null) { d.SetTexture(9,this.oldBones,mesh.Skin.Previous()); }
             else { d.SetTexture(9,this.oldBones,this.white); }
@@ -1893,7 +1948,7 @@ export class Renderer {
         return valid;
     }
 
-    private def DrawMesh(mesh: Mesh, world: math.Mat4, depth: bool, receive: bool, auxiliary = 0, clipSide = 0) {
+    private def DrawMesh(mesh: Mesh, world: linalg.Mat4, depth: bool, receive: bool, auxiliary = 0, clipSide = 0) {
         var d = this.device;
         var mat = mesh.Surface;
         var blend = mat.AlphaMode == "BLEND";
@@ -1922,9 +1977,9 @@ export class Renderer {
         this.BindDeformation(mesh,world);
         world.WriteToBuffer(this.matrix);
         d.SetTransform(this.matrix);
-        d.SetUniform(this.flags,[cutoff,winding,receiver,clipSide]);
-        d.SetUniform(this.uvRows,mat.UV);
-        d.SetUniform(this.color,[c.X,c.Y,c.Z,mat.Opacity]);
+        d.SetUniform4(this.flags,cutoff,winding,receiver,clipSide);
+        if (!(mat is ShaderMaterial)) { d.SetUniform(this.uvRows,mat.UV); }
+        d.SetUniform4(this.color,c.X,c.Y,c.Z,mat.Opacity);
         d.SetTexture(0,this.sampler,map);
         if (depth) {
             this.shadows.Pass.Bind(skin,false,instanced);
@@ -1982,12 +2037,16 @@ export class Renderer {
                 waves = mirror.WaveStrength;
                 phase = mirror.Time;
             }
-            d.SetUniform(this.layers,[pbr.Clearcoat,pbr.ClearcoatRoughness,pbr.Transmission,pbr.IOR,
-                tint.X,tint.Y,tint.Z,pbr.AttenuationDistance,pbr.Thickness,screen,tile,coatNormal,
-                pbr.Anisotropy,pbr.AnisotropyRotation,pbr.Iridescence,pbr.FilmThickness,
-                pbr.Sheen.X,pbr.Sheen.Y,pbr.Sheen.Z,pbr.SheenRoughness,pbr.FilmIOR,reflection,waves,phase]);
+            var lb = this.layerBuf;
+            lb[0] = pbr.Clearcoat; lb[1] = pbr.ClearcoatRoughness; lb[2] = pbr.Transmission; lb[3] = pbr.IOR;
+            lb[4] = tint.X; lb[5] = tint.Y; lb[6] = tint.Z; lb[7] = pbr.AttenuationDistance;
+            lb[8] = pbr.Thickness; lb[9] = screen; lb[10] = tile; lb[11] = coatNormal;
+            lb[12] = pbr.Anisotropy; lb[13] = pbr.AnisotropyRotation; lb[14] = pbr.Iridescence; lb[15] = pbr.FilmThickness;
+            lb[16] = pbr.Sheen.X; lb[17] = pbr.Sheen.Y; lb[18] = pbr.Sheen.Z; lb[19] = pbr.SheenRoughness;
+            lb[20] = pbr.FilmIOR; lb[21] = reflection; lb[22] = waves; lb[23] = phase;
+            d.SetUniform(this.layers,lb);
             if (pbr.NormalMap == null) { strength = 0; }
-            d.SetUniform(this.surface,[pbr.Metalness,pbr.Emission,pbr.Roughness,strength]);
+            d.SetUniform4(this.surface,pbr.Metalness,pbr.Emission,pbr.Roughness,strength);
             this.effects.BindStandard(this.white,pbr.OrmMap,pbr.NormalMap,pbr.OcclusionMap,
                 emissionMap,pbr.Emissive,pbr.OcclusionStrength,blend,skin,instanced);
         } else {
@@ -1999,7 +2058,7 @@ export class Renderer {
                 if (steps<2 || steps!=math.Floor(steps)) { throw Error("invalid toon steps"); }
             }
             if (mat is MatcapMaterial) { unlit = 2; }
-            d.SetUniform(this.surface,[mat.Gloss,mat.Emission,unlit,steps]);
+            d.SetUniform4(this.surface,mat.Gloss,mat.Emission,unlit,steps);
             if (mat is ShaderMaterial) {
                 var shader = mat as ShaderMaterial;
                 if (shader.PlanarReflection) { d.SetTexture(1,this.planar,this.Reflection(world)); }
@@ -2013,16 +2072,18 @@ export class Renderer {
         this.DrawCalls += 1;
     }
 
-    private def GeometryPass(items: Array<DrawItem>, frustum: spatial.Frustum, mode: number) {
+    private def GeometryPass(frustum: spatial.Frustum, mode: number) {
         var d = this.device;
         var buffer = this.composer.NormalDepth;
         if (mode==2) { buffer = this.composer.Motion; }
         if (mode==3) { buffer = this.composer.Mask; }
         d.BeginPass(buffer.Target,{Color:[0,0,0,0],Depth:1});
         try {
-            d.SetViewTransform(this.view,this.composer.Projection);
-            for (var i=0; i<items.Length; i+=1) {
-                var draw = items[i];
+            this.view.WriteToBuffer(this.viewBuf);
+            this.composer.Projection.WriteToBuffer(this.projBuf);
+            d.SetViewTransform(this.viewBuf,this.projBuf);
+            for (var i=0; i<this.itemCount; i+=1) {
+                var draw = this.itemPool[i];
                 if (draw.Batch!=null || !draw.Item.WriteGeometry || draw.Item.Surface.AlphaMode=="BLEND") { continue; }
                 if (draw.Bounds!=null && !frustum.Intersects(draw.Bounds)) { continue; }
                 this.DrawMesh(draw.Item,draw.World,false,false,mode);
@@ -2117,9 +2178,10 @@ export class Renderer {
         }
     }
 
-    private def Submit(items: Array<DrawItem>, frustum: spatial.Frustum, depth: bool) {
-        for (var i=0; i<items.Length; i+=1) {
-            var draw = items[i];
+    private def Submit(frustum: spatial.Frustum, depth: bool) {
+        var vm = this.view;
+        for (var i=0; i<this.itemCount; i+=1) {
+            var draw = this.itemPool[i];
             if (depth && !draw.Caster) { continue; }
             if (draw.Batch!=null) { this.queue.Add(draw); continue; }
             if (draw.Bounds!=null && !frustum.Intersects(draw.Bounds)) {
@@ -2128,10 +2190,12 @@ export class Renderer {
                 continue;
             }
             if (!depth && draw.Item.Surface.AlphaMode=="BLEND") {
-                draw.Z = this.view.Mul(draw.World).Get(2,3);
+                var w = draw.World;
+                draw.Z = vm.m2*w.m12 + vm.m6*w.m13 + vm.m10*w.m14 + vm.m14*w.m15;
                 this.queue.Add(draw);
             } else if (!depth && draw.Glass) {
-                draw.Z = this.view.Mul(draw.World).Get(2,3);
+                var w = draw.World;
+                draw.Z = vm.m2*w.m12 + vm.m6*w.m13 + vm.m10*w.m14 + vm.m14*w.m15;
                 var j = this.glass.Length;
                 while (j>0 && this.glass[j-1].Z>draw.Z) { j-=1; }
                 this.glass.Insert(j,draw);
@@ -2142,8 +2206,8 @@ export class Renderer {
 
     // Resolve the tree once. All views share transforms, poses and LOD decisions,
     // but test the world bounds against their own six clipping planes.
-    private def Collect(node: Group, parent: math.Mat4, camera: cam.Camera, aspect: number,
-                        items: Array<DrawItem>, cast: bool, receive: bool): void {
+    private def Collect(node: Group, parent: linalg.Mat4, camera: cam.Camera, aspect: number,
+                        cast: bool, receive: bool): void {
         if (!node.Visible || node.Scale.X==0 || node.Scale.Y==0 || node.Scale.Z==0) { return; }
         var version = node.WorldVersion;
         var world = node.UpdateWorld(parent);
@@ -2152,14 +2216,16 @@ export class Renderer {
         receive = receive && node.ReceiveShadow;
         if (node is Helpers) { (node as Helpers).Rebuild(aspect); }
         if (node is Primitives && (node as Primitives).Items.Length>0) {
-            var entry = DrawItem(null,world,false,false);
+            var entry = this.AllocItem(null,world,false,false);
             entry.Batch = node as Primitives;
-            items.Add(entry);
         }
-        if (node is Mesh) { items.Add(DrawItem(node as Mesh,world,receive,cast)); }
+        if (node is Mesh) { this.AllocItem(node as Mesh,world,receive,cast); }
         if (node is LOD) {
-            var distance = world.TransformPoint(math.Vec3.Zero()).Sub(camera.Position).Length();
-            this.Collect((node as LOD).Select(distance),world,camera,aspect,items,cast,receive);
+            var dx = world.m12 - camera.Position.X;
+            var dy = world.m13 - camera.Position.Y;
+            var dz = world.m14 - camera.Position.Z;
+            var distance = math.Sqrt(dx*dx + dy*dy + dz*dz);
+            this.Collect((node as LOD).Select(distance),world,camera,aspect,cast,receive);
             return;
         }
         if (node is Light) {
@@ -2169,40 +2235,44 @@ export class Renderer {
                 var kind = 0;
                 if (light is PointLight) { kind = 1; }
                 if (light is SpotLight) { kind = 2; }
-                var axis = world.TransformDirection(light.Direction);
-                if (kind==1) { axis = math.Vec3.UnitZ(); }
+                var axis = this.lightAxis;
+                if (kind==1) { axis.Set(0,0,1); }
+                else { world.TransformDirectionInto(light.Direction, axis); }
                 if (axis.Length()<0.000001) { throw Error("degenerate light direction"); }
-                var pos = world.TransformPoint(math.Vec3.Zero());
+                var pos = this.lightPos;
+                pos.Set(world.m12, world.m13, world.m14);
                 var extent = light.Range;
-                var side = math.Vec3.Zero();
+                var side = this.lightSide;
+                side.Set(0,0,0);
                 if (light is HemisphereLight) {
                     kind = 3;
-                    pos = (light as HemisphereLight).Ground;
+                    pos.CopyFrom((light as HemisphereLight).Ground);
                 }
                 if (light is RectAreaLight) {
                     kind = 4;
                     var rect = light as RectAreaLight;
                     if (rect.Width<=0 || rect.Height<=0) { throw Error("invalid light dimensions"); }
-                    var right = math.Vec3.UnitX();
-                    if (math.Abs(light.Direction.Normalize().X)>0.99) { right = math.Vec3.UnitZ(); }
+                    var right = linalg.Vec3.UnitX();
+                    if (math.Abs(light.Direction.Normalize().X)>0.99) { right = linalg.Vec3.UnitZ(); }
                     side = world.TransformDirection(right);
                     side = side.Sub(axis.Scale(side.Dot(axis)/axis.Dot(axis))).Normalize().Scale(rect.Width);
                     extent = rect.Height;
                 }
                 if (kind>=3 && light.Shadow!=null) { throw Error("hemisphere and area lights have no shadow maps"); }
-                this.shadows.Add(kind,pos,axis.Normalize(),
+                axis.NormalizeInto(axis);
+                this.shadows.Add(kind,pos,axis,
                                  light.Color,light.Intensity,extent,light.InnerAngle,light.OuterAngle,
                                  light.Shadow,camera,aspect,side);
             }
         }
-        for (var i=0; i<node.ChildCount(); i+=1) { this.Collect(node.Child(i),world,camera,aspect,items,cast,receive); }
+        for (var i=0; i<node.ChildCount(); i+=1) { this.Collect(node.Child(i),world,camera,aspect,cast,receive); }
     }
 
     // Reuse immutable glTF textures across instances and release unused packs.
-    private def PrepareMaps(items: Array<DrawItem>) {
+    private def PrepareMaps() {
         for (var i=0; i<this.packs.Length; i+=1) { this.packs[i].Used = false; }
-        for (var i=0; i<items.Length; i+=1) {
-            var mesh = items[i].Item;
+        for (var i=0; i<this.itemCount; i+=1) {
+            var mesh = this.itemPool[i].Item;
             if (mesh==null || !(mesh.Surface is StandardMaterial)) { continue; }
             var m = mesh.Surface as StandardMaterial;
             if (m.ClearcoatMap==null && m.ClearcoatNormalMap==null && m.ClearcoatRoughnessMap==null &&
@@ -2223,30 +2293,40 @@ export class Renderer {
 
     private def Air(scene: Scene, camera: cam.Camera, linear: number) {
         if (scene.Fog==null && scene.Sky==null) {
-            var empty: Array<number> = [];
-            empty.SetLength(24);
-            return empty;
+            return this.emptyAir;
         }
         var mode = 0;
         var f = scene.Fog;
-        if (f==null) { f = Fog(); }
-        else {
+        var fcX = 0.58; var fcY = 0.69; var fcZ = 0.82;
+        var fNear = 1; var fFar = 80; var fDensity = 0.03; var fHeight = 0; var fFalloff = 0.35; var fScat = 0;
+        if (f!=null) {
             if (f.Mode=="linear") { mode = 1; }
             else if (f.Mode=="exp2") { mode = 2; }
             else if (f.Mode=="height") { mode = 3; }
             else { throw Error("unknown fog mode"); }
             if (f.Far<=f.Near || f.Density<0 || f.Falloff<0 || f.Scattering<0) { throw Error("invalid fog"); }
+            fcX = f.Color.X; fcY = f.Color.Y; fcZ = f.Color.Z;
+            fNear = f.Near; fFar = f.Far; fDensity = f.Density; fHeight = f.Height; fFalloff = f.Falloff; fScat = f.Scattering;
         }
         var sky = scene.Sky;
-        if (sky==null) { sky = Atmosphere(); sky.Intensity = 0; }
-        if (sky.SunDirection.Length()<0.00001 || sky.Intensity<0 || sky.Turbidity<0 ||
-            sky.Rayleigh<0 || sky.Mie<0 || sky.SunRadius<=0) { throw Error("invalid atmosphere"); }
-        var s = sky.SunDirection.Normalize();
+        var sX = 0.70710678; var sY = 0.61237243; var sZ = -0.35355339;
+        var sInt = 0; var sTurb = 2; var sRay = 1; var sMie = 0.005; var sRad = 0.009;
+        if (sky!=null) {
+            var sl = sky.SunDirection.Length();
+            if (sl<0.00001 || sky.Intensity<0 || sky.Turbidity<0 ||
+                sky.Rayleigh<0 || sky.Mie<0 || sky.SunRadius<=0) { throw Error("invalid atmosphere"); }
+            sX = sky.SunDirection.X / sl; sY = sky.SunDirection.Y / sl; sZ = sky.SunDirection.Z / sl;
+            sInt = sky.Intensity; sTurb = sky.Turbidity; sRay = sky.Rayleigh; sMie = sky.Mie; sRad = sky.SunRadius;
+        }
         var p = camera.Position;
-        var values: Array<number> = [p.X,p.Y,p.Z,mode, f.Color.X,f.Color.Y,f.Color.Z,f.Density,
-            f.Near,f.Far,f.Height,f.Falloff, s.X,s.Y,s.Z,sky.Intensity, sky.Turbidity,sky.Rayleigh,sky.Mie,sky.SunRadius,
-            f.Scattering,linear,camera.Far,camera.OrthoHeight];
-        return values;
+        var ab = this.airBuf;
+        ab[0] = p.X; ab[1] = p.Y; ab[2] = p.Z; ab[3] = mode;
+        ab[4] = fcX; ab[5] = fcY; ab[6] = fcZ; ab[7] = fDensity;
+        ab[8] = fNear; ab[9] = fFar; ab[10] = fHeight; ab[11] = fFalloff;
+        ab[12] = sX; ab[13] = sY; ab[14] = sZ; ab[15] = sInt;
+        ab[16] = sTurb; ab[17] = sRay; ab[18] = sMie; ab[19] = sRad;
+        ab[20] = fScat; ab[21] = linear; ab[22] = camera.Far; ab[23] = camera.OrthoHeight;
+        return ab;
     }
 
     private def Reflective(m: Material) {
@@ -2254,18 +2334,18 @@ export class Renderer {
         return m is MirrorMaterial;
     }
 
-    private def Reflection(world: math.Mat4) {
-        var index = this.heights.IndexOf(world.Get(1,3));
+    private def Reflection(world: linalg.Mat4) {
+        var index = this.heights.IndexOf(world.m13);
         if (index<0) { throw Error("missing reflection plane"); }
         return this.mirrors[index].Texture;
     }
 
-    private def Reflect(scene: Scene, camera: cam.Camera, items: Array<DrawItem>, w: number, h: number) {
+    private def Reflect(scene: Scene, camera: cam.Camera, w: number, h: number) {
         this.heights.SetLength(0);
-        for (var i=0; i<items.Length; i+=1) {
-            var entry = items[i];
+        for (var i=0; i<this.itemCount; i+=1) {
+            var entry = this.itemPool[i];
             if (entry.Item==null || !this.Reflective(entry.Item.Surface)) { continue; }
-            var y = entry.World.Get(1,3);
+            var y = entry.World.m13;
             if (!this.heights.Contains(y)) { this.heights.Add(y); }
         }
         if (this.mirrors.Length>0 && (this.mirrors[0].Texture.Width!=w || this.mirrors[0].Texture.Height!=h)) {
@@ -2274,24 +2354,28 @@ export class Renderer {
         while (this.mirrors.Length>this.heights.Length) { this.mirrors.Pop().Dispose(); }
         for (var i=0; i<this.heights.Length; i+=1) {
             if (i==this.mirrors.Length) { this.mirrors.Add(lighting.Buffer(this.device,w,h,true)); }
-            this.MirrorView(scene,camera,items,this.heights[i],this.mirrors[i].Target);
+            this.MirrorView(scene,camera,this.heights[i],this.mirrors[i].Target);
         }
     }
 
-    private def MirrorView(scene: Scene, camera: cam.Camera, items: Array<DrawItem>,
+    private def MirrorView(scene: Scene, camera: cam.Camera,
                            level: number, target: render.RenderTarget) {
         var d = this.device;
         var c = cam.Camera();
         var p = camera.Position;
         var t = camera.Target;
-        c.Position = math.Vec3.Create(p.X,2*level-p.Y,p.Z);
-        c.Target = math.Vec3.Create(t.X,2*level-t.Y,t.Z);
-        c.Up = math.Vec3.Create(camera.Up.X,-camera.Up.Y,camera.Up.Z);
+        c.Position = linalg.Vec3.Create(p.X,2*level-p.Y,p.Z);
+        c.Target = linalg.Vec3.Create(t.X,2*level-t.Y,t.Z);
+        c.Up = linalg.Vec3.Create(camera.Up.X,-camera.Up.Y,camera.Up.Z);
         c.OrthoHeight = camera.OrthoHeight;
         var view = c.View();
         var projection = this.composer.Projection;
-        var frustum = spatial.Frustum(projection.Mul(view),this.homogeneous);
+        this.vpMat.MulInto(projection, view);
+        this.mainFrustum.SetFromMatrix(this.vpMat, this.homogeneous);
         var air = this.Air(scene,c,1);
+        if (air == this.emptyAir) {
+            air = this.mirrorAir;
+        }
         air[22] = level;
         var side = 1;
         if (p.Y<level) { side = -1; }
@@ -2302,18 +2386,20 @@ export class Renderer {
         if (scene.Environment!=null) { env = 1; }
         d.BeginPass(target,{Color:scene.Background,Depth:1});
         try {
-            d.SetViewTransform(view,projection);
+            view.WriteToBuffer(this.viewBuf);
+            projection.WriteToBuffer(this.projBuf);
+            d.SetViewTransform(this.viewBuf,this.projBuf);
             d.SetUniform(this.air,air);
             if (scene.Sky!=null) { this.effects.Atmosphere(); }
             else { this.effects.Sky(scene.BackgroundMap,scene.BackgroundRotation,scene.BackgroundIntensity,1); }
             this.shadows.Bind(c,0);
-            d.SetUniform(this.settings,[1,scene.EnvironmentIntensity,scene.EnvironmentRotation/math.Tau,env]);
-            d.SetUniform(this.eye,[eye.X,eye.Y,eye.Z,perspective]);
-            for (var i=0; i<items.Length; i+=1) {
-                var draw = items[i];
+            d.SetUniform4(this.settings,1,scene.EnvironmentIntensity,scene.EnvironmentRotation/math.Tau,env);
+            d.SetUniform4(this.eye,eye.X,eye.Y,eye.Z,perspective);
+            for (var i=0; i<this.itemCount; i+=1) {
+                var draw = this.itemPool[i];
                 if (draw.Item==null || draw.Glass || this.Reflective(draw.Item.Surface) ||
                     draw.Item.Surface.AlphaMode=="BLEND") { continue; }
-                if (draw.Bounds!=null && !frustum.Intersects(draw.Bounds)) { continue; }
+                if (draw.Bounds!=null && !this.mainFrustum.Intersects(draw.Bounds)) { continue; }
                 this.DrawMesh(draw.Item,draw.World,false,draw.Receive,0,side);
             }
         } finally { d.EndPass(); }
@@ -2322,10 +2408,14 @@ export class Renderer {
     // Caller owns the frame, so multiple views and UI passes can be composed.
     def Render(scene: Scene, camera: cam.Camera, target: render.RenderTarget = null) {
         var d = this.device;
-        var size = d.GetSize();
-        var w = size.Width;
-        var h = size.Height;
+        var w = 0;
+        var h = 0;
         if (target != null) { w = target.Width; h = target.Height; }
+        else {
+            var size = d.GetSize();
+            w = size.Width;
+            h = size.Height;
+        }
         var aspect = w/h;
         var destination = target;
         var linear = 0;
@@ -2348,12 +2438,12 @@ export class Renderer {
         this.Culled = 0;
         this.ShadowCulled = 0;
         this.WorldUpdates = 0;
-        var items: Array<DrawItem> = [];
-        this.Collect(scene,null,camera,aspect,items,true,true);
-        this.PrepareMaps(items);
+        this.itemCount = 0;
+        this.Collect(scene,null,camera,aspect,true,true);
+        this.PrepareMaps();
         var refract = false;
-        for (var i=0; i<items.Length; i+=1) {
-            if (items[i].Glass) { refract = true; break; }
+        for (var i=0; i<this.itemCount; i+=1) {
+            if (this.itemPool[i].Glass) { refract = true; break; }
         }
         var chain = scene.Post;
         if (refract && !chain.Enabled) { chain = post.Chain(); }
@@ -2366,46 +2456,71 @@ export class Renderer {
         this.DroppedShadows = this.shadows.Dropped;
         for (var i=0; i<this.ShadowPasses; i+=1) {
             this.shadows.Begin(i);
-            try { this.Submit(items,this.shadows.Frustum(i),true); }
+            try { this.Submit(this.shadows.Frustum(i),true); }
             finally { d.EndPass(); }
         }
-        var frustum = spatial.Frustum(projection.Mul(this.view),this.homogeneous);
-        this.Reflect(scene,camera,items,w,h);
-        if (this.composer.NeedGeometry) { this.GeometryPass(items,frustum,1); }
-        if (this.composer.NeedMotion) { this.GeometryPass(items,frustum,2); }
-        if (this.composer.Mask!=null && linear==1) { this.GeometryPass(items,frustum,3); }
-        var settings: Array<number> = [linear,scene.EnvironmentIntensity,scene.EnvironmentRotation/math.Tau,hasEnvironment];
+        this.Reflect(scene,camera,w,h);
+        this.vpMat.MulInto(projection,this.view);
+        this.mainFrustum.SetFromMatrix(this.vpMat,this.homogeneous);
+        var frustum = this.mainFrustum;
+        if (this.composer.NeedGeometry) { this.GeometryPass(frustum,1); }
+        if (this.composer.NeedMotion) { this.GeometryPass(frustum,2); }
+        if (this.composer.Mask!=null && linear==1) { this.GeometryPass(frustum,3); }
         var air = this.Air(scene,camera,linear);
-        var cameraEye: Array<number> = [eye.X,eye.Y,eye.Z,perspective];
+        var envRot = scene.EnvironmentRotation/math.Tau;
+        this.view.WriteToBuffer(this.viewBuf);
+        this.composer.Projection.WriteToBuffer(this.projBuf);
         try {
             d.BeginPass(destination, {Color: scene.Background, Depth: 1});
             try {
-                d.SetViewTransform(this.view,this.composer.Projection);
+                d.SetViewTransform(this.viewBuf,this.projBuf);
                 d.SetUniform(this.air,air);
                 if (scene.Sky!=null) { this.effects.Atmosphere(); }
                 else { this.effects.Sky(scene.BackgroundMap,scene.BackgroundRotation,scene.BackgroundIntensity,linear); }
                 this.shadows.Bind(camera,scene.ShadowDebug);
-                d.SetUniform(this.settings,settings);
-                d.SetUniform(this.eye,cameraEye);
-                this.Submit(items,frustum,false);
+                d.SetUniform4(this.settings,linear,scene.EnvironmentIntensity,envRot,hasEnvironment);
+                d.SetUniform4(this.eye,eye.X,eye.Y,eye.Z,perspective);
+                this.Submit(frustum,false);
             } finally { d.EndPass(); }
-            // Snapshot after each layer so nearer glass can refract farther glass.
-            var count = this.glass.Length;
-            if (this.queue.Length>0) { count += 1; }
-            for (var i=0; i<count; i+=1) {
+            // Snapshot once for opaque SceneColor shaders (e.g. water/puddles), or per-layer for transmissive glass.
+            var singleSnap = this.glass.Length > 0;
+            for (var i=0; i<this.glass.Length; i+=1) {
+                var surf = this.glass[i].Item.Surface;
+                if (!(surf is ShaderMaterial) || surf.AlphaMode == "BLEND") { singleSnap = false; break; }
+            }
+            if (singleSnap) {
                 if (refract) { this.snapshot = this.composer.Snapshot(); }
                 d.BeginPass(destination);
                 try {
-                    d.SetViewTransform(this.view,this.composer.Projection);
+                    d.SetViewTransform(this.viewBuf,this.projBuf);
                     d.SetUniform(this.air,air);
                     this.shadows.Bind(camera,scene.ShadowDebug);
-                    d.SetUniform(this.settings,settings);
-                    d.SetUniform(this.eye,cameraEye);
-                    if (i<this.glass.Length) {
+                    d.SetUniform4(this.settings,linear,scene.EnvironmentIntensity,envRot,hasEnvironment);
+                    d.SetUniform4(this.eye,eye.X,eye.Y,eye.Z,perspective);
+                    for (var i=0; i<this.glass.Length; i+=1) {
                         var draw = this.glass[i];
                         this.DrawMesh(draw.Item,draw.World,false,draw.Receive);
-                    } else { this.DrawTransparent(); }
+                    }
+                    if (this.queue.Length>0) { this.DrawTransparent(); }
                 } finally { d.EndPass(); }
+            } else {
+                var count = this.glass.Length;
+                if (this.queue.Length>0) { count += 1; }
+                for (var i=0; i<count; i+=1) {
+                    if (refract && i<this.glass.Length) { this.snapshot = this.composer.Snapshot(); }
+                    d.BeginPass(destination);
+                    try {
+                        d.SetViewTransform(this.viewBuf,this.projBuf);
+                        d.SetUniform(this.air,air);
+                        this.shadows.Bind(camera,scene.ShadowDebug);
+                        d.SetUniform4(this.settings,linear,scene.EnvironmentIntensity,envRot,hasEnvironment);
+                        d.SetUniform4(this.eye,eye.X,eye.Y,eye.Z,perspective);
+                        if (i<this.glass.Length) {
+                            var draw = this.glass[i];
+                            this.DrawMesh(draw.Item,draw.World,false,draw.Receive);
+                        } else { this.DrawTransparent(); }
+                    } finally { d.EndPass(); }
+                }
             }
         } finally {
             this.snapshot = null;
@@ -2421,13 +2536,13 @@ export class Renderer {
 // Capture from a fixed world position inside a frame. Hide the reflective object while capturing.
 export class ReflectionProbe {
     var Texture: render.Texture;
-    var Position: math.Vec3;
+    var Position: linalg.Vec3;
     var Near = 0.05;
     var Far = 500;
     private var faces: Array<render.RenderTarget> = [];
 
     def ReflectionProbe(device: render.Device, size = 256) {
-        this.Position = math.Vec3.Zero();
+        this.Position = linalg.Vec3.Zero();
         this.Texture = render.Texture.CreateCube(device,size,"RGBA16F");
         for (var i=0; i<6; i+=1) {
             this.faces.Add(render.RenderTarget.CreateCubeFace(device,this.Texture,i,true));
@@ -2440,10 +2555,10 @@ export class ReflectionProbe {
         }
         var camera = PerspectiveCamera(90,this.Near,this.Far);
         camera.Position = this.Position;
-        var x = math.Vec3.UnitX();
-        var y = math.Vec3.UnitY();
-        var z = math.Vec3.UnitZ();
-        var axes: Array<math.Vec3> = [x,x.Scale(-1),y,y.Scale(-1),z.Scale(-1),z];
+        var x = linalg.Vec3.UnitX();
+        var y = linalg.Vec3.UnitY();
+        var z = linalg.Vec3.UnitZ();
+        var axes: Array<linalg.Vec3> = [x,x.Scale(-1),y,y.Scale(-1),z.Scale(-1),z];
         var chain = scene.Post;
         scene.Post = post.Chain();
         scene.Post.Output = "linear";
@@ -2469,12 +2584,12 @@ export class ReflectionProbe {
 }
 
 export class Application {
-    var ExitOnEscape=true;
     var Assets: AssetManager;
     var Window: window.Window;
     var Device: render.Device;
     var Graphics: Renderer;
     var DeltaTime: number;
+    var ExitOnEscape = true;
     private var clock: time.Clock;
     private var pressed: Array<string> = [];
     var Events: Array<window.WindowEvent> = [];

@@ -1,6 +1,7 @@
 import resources from "./Assets";
 import render;
 import math;
+import linalg;
 import os;
 import stdio;
 import geo from "./Geometry";
@@ -205,7 +206,7 @@ export class Lighting {
             if (this.sky==null) { this.sky = this.Panorama("Sky",false); }
             this.Screen(this.sky,texture);
         }
-        this.device.SetUniform(this.skyParams,[angle,intensity,linear,0]);
+        this.device.SetUniform4(this.skyParams,angle,intensity,linear,0);
         this.device.Draw();
     }
 
@@ -270,7 +271,7 @@ export class Lighting {
     }
 
     def BindStandard(white: render.Texture, orm: render.Texture, normals: render.Texture,
-                     occlusion: render.Texture, emissive: render.Texture, emission: math.Vec3,
+                     occlusion: render.Texture, emissive: render.Texture, emission: linalg.Vec3,
                      strength: number, blend: bool, skin: bool, instanced: bool) {
         var env = white;
         if (this.cached != null) { env = this.atlas.Texture; }
@@ -281,7 +282,7 @@ export class Lighting {
         this.standard.Bind(skin,blend,instanced);
         this.device.SetTexture(4,this.occlusion,occlusion);
         this.device.SetTexture(5,this.emissive,emissive);
-        this.device.SetUniform(this.emission,[emission.X,emission.Y,emission.Z,strength]);
+        this.device.SetUniform4(this.emission,emission.X,emission.Y,emission.Z,strength);
         this.device.SetTexture(1,this.environment,env);
         this.device.SetTexture(2,this.orm,orm);
         this.device.SetTexture(3,this.normals,normals);

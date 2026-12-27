@@ -1,11 +1,12 @@
 import render;
 import math;
+import linalg;
 import lighting from "./Lighting";
 import cam from "./Camera";
 import spatial from "./Bounds";
 
 export class Settings {
-    def Settings() { this.Center = math.Vec3.Zero(); }
+    def Settings() { this.Center = linalg.Vec3.Zero(); }
     var Resolution = 1024;
     var Bias = 0.00035;
     var NormalBias = 0.012;
@@ -15,7 +16,7 @@ export class Settings {
     var Near = 0.05;
     var Far = 50;
     // Fixed directional coverage or camera-fitted cascades.
-    var Center: math.Vec3;
+    var Center: linalg.Vec3;
     var Size = 12;
     var Depth = 32;
     var Cascades = 1;
@@ -24,7 +25,7 @@ export class Settings {
     var Blend = 0.12;
 }
 
-var depth01 = math.Mat4.FromArray([1,0,0,0, 0,1,0,0, 0,0,0.5,0, 0,0,0.5,1]);
+var depth01 = linalg.Mat4.FromArray([1,0,0,0, 0,1,0,0, 0,0,0.5,0, 0,0,0.5,1]);
 var stages: Array<number> = [6,9,10,11,12,13,14,15];
 
 class Map {
@@ -52,19 +53,19 @@ class Map {
 
 class View {
     var Target: render.RenderTarget;
-    var Matrix: math.Mat4;
-    var Projection: math.Mat4;
+    var Matrix: linalg.Mat4;
+    var Projection: linalg.Mat4;
 
-    def View(t: render.RenderTarget, v: math.Mat4, p: math.Mat4) {
+    def View(t: render.RenderTarget, v: linalg.Mat4, p: linalg.Mat4) {
         this.Target = t;
         this.Matrix = v;
         this.Projection = p;
     }
 }
 
-def Up(axis: math.Vec3) {
-    if (math.Abs(axis.Y)>0.99) { return math.Vec3.UnitZ(); }
-    return math.Vec3.UnitY();
+def Up(axis: linalg.Vec3) {
+    if (math.Abs(axis.Y)>0.99) { return linalg.Vec3.UnitZ(); }
+    return linalg.Vec3.UnitY();
 }
 
 def Split(c: cam.Camera, s: Settings, fraction: number) {
@@ -96,6 +97,10 @@ export class System {
     private var lights: ByteBuffer;
     private var filters: ByteBuffer;
     private var matrices: ByteBuffer;
+    private var viewBuf: ByteBuffer;
+    private var projBuf: ByteBuffer;
+    private var vpScratch: linalg.Mat4;
+    private var frustumScratch: spatial.Frustum;
 
     def System(d: render.Device, directory: string) {
         this.device = d;
@@ -113,6 +118,10 @@ export class System {
         this.lights = ByteBuffer(16*64);
         this.filters = ByteBuffer(8*32);
         this.matrices = ByteBuffer(6*64);
+        this.viewBuf = ByteBuffer(64);
+        this.projBuf = ByteBuffer(64);
+        this.vpScratch = linalg.Mat4.Identity();
+        this.frustumScratch = spatial.Frustum(this.vpScratch);
     }
 
     def Reset(budget: number) {
@@ -133,18 +142,18 @@ export class System {
             this.maps[slot] = next;
             map = next;
         }
-        math.Vec4.Create(s.Bias,s.NormalBias,s.Radius,s.Strength).WriteToBuffer(this.filters,slot*32);
+        math.WriteFloat32x4(this.filters,slot*32,s.Bias,s.NormalBias,s.Radius,s.Strength);
         return map;
     }
 
-    private def Plane(slot: number, s: Settings, v: math.Mat4, p: math.Mat4, limit: number, fade: number) {
+    private def Plane(slot: number, s: Settings, v: linalg.Mat4, p: linalg.Mat4, limit: number, fade: number) {
         var map = this.Allocate(slot,s);
         this.views.Add(View(map.Targets[0],v,p));
-        p.Mul(v).WriteToBuffer(this.matrices,slot*64);
-        math.Vec4.Create(1/s.Resolution,limit,fade,0).WriteToBuffer(this.filters,slot*32+16);
+        this.vpScratch.MulInto(p,v).WriteToBuffer(this.matrices,slot*64);
+        math.WriteFloat32x4(this.filters,slot*32+16,1/s.Resolution,limit,fade,0);
     }
 
-    private def Directional(axis: math.Vec3, s: Settings, c: cam.Camera, aspect: number) {
+    private def Directional(axis: linalg.Vec3, s: Settings, c: cam.Camera, aspect: number) {
         var start = this.planes;
         var first = c.Near;
         var up = Up(axis);
@@ -176,35 +185,35 @@ export class System {
                 depth += r*2;
                 first = limit-fade;
             }
-            var v = math.Mat4.LookAt(center.Sub(axis.Scale(depth*0.5)),center,up);
-            var p = depth01.Mul(math.Mat4.Ortho(-r,r,-r,r,0,depth));
+            var v = linalg.Mat4.LookAt(center.Sub(axis.Scale(depth*0.5)),center,up);
+            var p = depth01.Mul(linalg.Mat4.Ortho(-r,r,-r,r,0,depth));
             this.Plane(this.planes,s,v,p,limit,fade);
             this.planes += 1;
         }
         return start;
     }
 
-    private def Point(pos: math.Vec3, s: Settings, far: number) {
+    private def Point(pos: linalg.Vec3, s: Settings, far: number) {
         var slot = 6+this.cubes;
         this.cubes += 1;
         var map = this.Allocate(slot,s);
-        math.Vec4.Create(1/s.Resolution,s.Near,far,0).WriteToBuffer(this.filters,slot*32+16);
-        var p = depth01.Mul(math.Mat4.Perspective(math.Pi/2,1,s.Near,far));
+        math.WriteFloat32x4(this.filters,slot*32+16,1/s.Resolution,s.Near,far,0);
+        var p = depth01.Mul(linalg.Mat4.Perspective(math.Pi/2,1,s.Near,far));
         // Right-handed views. The cube lookup mirrors Z, including the two Z faces.
-        var x = math.Vec3.UnitX();
-        var y = math.Vec3.UnitY();
-        var z = math.Vec3.UnitZ();
-        var axes: Array<math.Vec3> = [x,x.Scale(-1),y,y.Scale(-1),z.Scale(-1),z];
+        var x = linalg.Vec3.UnitX();
+        var y = linalg.Vec3.UnitY();
+        var z = linalg.Vec3.UnitZ();
+        var axes: Array<linalg.Vec3> = [x,x.Scale(-1),y,y.Scale(-1),z.Scale(-1),z];
         for (var i=0; i<6; i+=1) {
             var up = y;
             if (i==2) { up = z; }
             if (i==3) { up = z.Scale(-1); }
-            this.views.Add(View(map.Targets[i],math.Mat4.LookAt(pos,pos.Add(axes[i]),up),p));
+            this.views.Add(View(map.Targets[i],linalg.Mat4.LookAt(pos,pos.Add(axes[i]),up),p));
         }
         return slot;
     }
 
-    private def Reserve(kind: number, pos: math.Vec3, axis: math.Vec3, range: number, outer: number,
+    private def Reserve(kind: number, pos: linalg.Vec3, axis: linalg.Vec3, range: number, outer: number,
                         s: Settings, c: cam.Camera, aspect: number) {
         if (s.Resolution<1 || s.Resolution!=math.Floor(s.Resolution) || s.Radius<0 || s.Radius>4 ||
             s.Strength<0 || s.Strength>1) { throw Error("invalid shadow filter or resolution"); }
@@ -228,15 +237,15 @@ export class System {
         }
         if (kind==0) { return this.Directional(axis,s,c,aspect); }
         if (kind==1) { return this.Point(pos,s,far); }
-        var view = math.Mat4.LookAt(pos,pos.Add(axis),Up(axis));
+        var view = linalg.Mat4.LookAt(pos,pos.Add(axis),Up(axis));
         var fov = math.Min(2*outer,math.Pi-0.001);
-        this.Plane(this.planes,s,view,depth01.Mul(math.Mat4.Perspective(fov,1,s.Near,far)),0,0);
+        this.Plane(this.planes,s,view,depth01.Mul(linalg.Mat4.Perspective(fov,1,s.Near,far)),0,0);
         this.planes += 1;
         return this.planes-1;
     }
 
-    def Add(kind: number, pos: math.Vec3, axis: math.Vec3, color: math.Vec3, intensity: number,
-            range: number, inner: number, outer: number, s: Settings, c: cam.Camera, aspect: number, side: math.Vec3) {
+    def Add(kind: number, pos: linalg.Vec3, axis: linalg.Vec3, color: linalg.Vec3, intensity: number,
+            range: number, inner: number, outer: number, s: Settings, c: cam.Camera, aspect: number, side: linalg.Vec3) {
         if (this.Count>=16) { throw Error("maximum 16 active lights per scene"); }
         var slot = -1;
         var count = 1;
@@ -245,11 +254,11 @@ export class System {
             if (kind==0) { count = s.Cascades; }
         }
         var offset = this.Count*64;
-        math.Vec4.Create(pos.X,pos.Y,pos.Z,kind).WriteToBuffer(this.lights,offset);
-        math.Vec4.Create(axis.X,axis.Y,axis.Z,range).WriteToBuffer(this.lights,offset+16);
-        math.Vec4.Create(color.X,color.Y,color.Z,intensity).WriteToBuffer(this.lights,offset+32);
-        math.Vec4.Create(math.Cos(inner),math.Cos(outer),slot,count).WriteToBuffer(this.lights,offset+48);
-        if (kind==4) { math.Vec4.Create(side.X,side.Y,side.Z,0).WriteToBuffer(this.lights,offset+48); }
+        math.WriteFloat32x4(this.lights,offset,pos.X,pos.Y,pos.Z,kind);
+        math.WriteFloat32x4(this.lights,offset+16,axis.X,axis.Y,axis.Z,range);
+        math.WriteFloat32x4(this.lights,offset+32,color.X,color.Y,color.Z,intensity);
+        if (kind==4) { math.WriteFloat32x4(this.lights,offset+48,side.X,side.Y,side.Z,0); }
+        else { math.WriteFloat32x4(this.lights,offset+48,math.Cos(inner),math.Cos(outer),slot,count); }
         this.Count += 1;
     }
 
@@ -265,21 +274,31 @@ export class System {
 
     def Frustum(index: number) {
         var view = this.views[index];
-        return spatial.Frustum(view.Projection.Mul(view.Matrix));
+        this.vpScratch.MulInto(view.Projection, view.Matrix);
+        this.frustumScratch.SetFromMatrix(this.vpScratch, false);
+        return this.frustumScratch;
     }
 
     def Begin(index: number) {
         var view = this.views[index];
         this.device.BeginPass(view.Target,{Depth:1});
-        try { this.device.SetViewTransform(view.Matrix,view.Projection); }
+        try {
+            view.Matrix.WriteToBuffer(this.viewBuf);
+            view.Projection.WriteToBuffer(this.projBuf);
+            this.device.SetViewTransform(this.viewBuf,this.projBuf);
+        }
         catch (err) { this.device.EndPass(); throw err; }
     }
 
     def Bind(c: cam.Camera, debug: number) {
         var d = this.device;
-        var f = c.Target.Sub(c.Position).Normalize();
-        d.SetUniform(this.viewer,[f.X,f.Y,f.Z,-f.Dot(c.Position)]);
-        d.SetUniform(this.frame,[this.Count,debug,0,0]);
+        var dx = c.Target.X - c.Position.X;
+        var dy = c.Target.Y - c.Position.Y;
+        var dz = c.Target.Z - c.Position.Z;
+        var inv = 1.0 / math.Sqrt(dx * dx + dy * dy + dz * dz);
+        var fx = dx * inv; var fy = dy * inv; var fz = dz * inv;
+        d.SetUniform4(this.viewer,fx,fy,fz,-(fx*c.Position.X + fy*c.Position.Y + fz*c.Position.Z));
+        d.SetUniform4(this.frame,this.Count,debug,0,0);
         d.SetUniform(this.lightData,this.lights);
         d.SetUniform(this.mapData,this.filters);
         d.SetUniform(this.transforms,this.matrices);

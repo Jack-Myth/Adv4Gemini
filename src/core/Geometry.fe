@@ -1,4 +1,5 @@
 import math;
+import linalg;
 import render;
 import stdio;
 import spatial from "./Bounds";
@@ -153,7 +154,7 @@ export class Builder {
     }
 
     // A face is a 2x2 grid. right cross up points outwards.
-    def Face(center: math.Vec3, right: math.Vec3, up: math.Vec3) {
+    def Face(center: linalg.Vec3, right: linalg.Vec3, up: linalg.Vec3) {
         var n = right.Cross(up).Normalize();
         var first = this.count;
         for (var j = 0; j <= 1; j += 1) {
@@ -185,16 +186,16 @@ def Segments(n: number, minimum: number) {
 export def Plane(width: number, height: number) {
     Positive(width); Positive(height);
     var b = Builder(4, 6);
-    b.Face(math.Vec3.Zero(), math.Vec3.Create(width,0,0), math.Vec3.Create(0,height,0));
+    b.Face(linalg.Vec3.Zero(), linalg.Vec3.Create(width,0,0), linalg.Vec3.Create(0,height,0));
     return b.Finish();
 }
 
 export def Box(width: number, height: number, depth: number) {
     Positive(width); Positive(height); Positive(depth);
     var b = Builder(24, 36);
-    var x = math.Vec3.Create(width,0,0);
-    var y = math.Vec3.Create(0,height,0);
-    var z = math.Vec3.Create(0,0,depth);
+    var x = linalg.Vec3.Create(width,0,0);
+    var y = linalg.Vec3.Create(0,height,0);
+    var z = linalg.Vec3.Create(0,0,depth);
     b.Face(z.Scale(0.5), x, y);
     b.Face(z.Scale(-0.5), x.Scale(-1), y);
     b.Face(x.Scale(0.5), z.Scale(-1), y);
@@ -280,7 +281,7 @@ export def HeightField(width: number, depth: number, columns: number, rows: numb
             var far = math.Min(j+1,rows-1);
             var x = (heights[j*columns+left]-heights[j*columns+right])/((right-left)*dx);
             var z = (heights[near*columns+i]-heights[far*columns+i])/((far-near)*dz);
-            var n = math.Vec3.Create(x,1,z).Normalize();
+            var n = linalg.Vec3.Create(x,1,z).Normalize();
             b.Vertex(i*dx-width/2,heights[k],j*dz-depth/2,n.X,n.Y,n.Z,i/(columns-1),j/(rows-1));
             if (i+1<columns && j+1<rows) {
                 b.Triangle(k,k+columns,k+1);

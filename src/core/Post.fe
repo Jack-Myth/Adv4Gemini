@@ -1,4 +1,5 @@
 import math;
+import linalg;
 import time;
 import render;
 import lighting from "./Lighting";
@@ -23,14 +24,14 @@ export class Effect {
     var SelectedOnly = false;
     var Minimum = 0.25;
     var Maximum = 4;
-    var Color: math.Vec3;
+    var Color: linalg.Vec3;
     var Contrast = 1;
-    var WhiteBalance: math.Vec3;
+    var WhiteBalance: linalg.Vec3;
     var Lut: render.Texture;
 
     def Effect(kind: string) {
         this.Kind = kind;
-        this.WhiteBalance = math.Vec3.One();
+        this.WhiteBalance = linalg.Vec3.One();
     }
 }
 
@@ -88,13 +89,13 @@ export class Composer {
     var NormalDepth: lighting.Buffer;
     var Motion: lighting.Buffer;
     var HistoryValid: bool;
-    var PreviousView: math.Mat4;
-    var PreviousVP: math.Mat4;
+    var PreviousView: linalg.Mat4;
+    var PreviousVP: linalg.Mat4;
     var PreviousFrame = -1;
     var NeedGeometry: bool;
     var NeedMotion: bool;
     var Scene: lighting.Buffer;
-    var Projection: math.Mat4;
+    var Projection: linalg.Mat4;
     private var d: render.Device;
     private var directory: string;
     private var quad: geo.Geometry;
@@ -126,8 +127,8 @@ export class Composer {
     private var revision: number;
     private var signature: string;
     private var target: render.RenderTarget;
-    private var oldPosition: math.Vec3;
-    private var oldForward: math.Vec3;
+    private var oldPosition: linalg.Vec3;
+    private var oldForward: linalg.Vec3;
     private var oldProjection: Array<number> = [];
 
     def Composer(device: render.Device, directory: string) {
@@ -183,7 +184,7 @@ export class Composer {
         this.chain = null;
     }
 
-    def Prepare(chain: Chain, camera: cam.Camera, projection: math.Mat4, target: render.RenderTarget,
+    def Prepare(chain: Chain, camera: cam.Camera, projection: linalg.Mat4, target: render.RenderTarget,
                 w: number, h: number, frame: number, force = false) {
         this.NeedGeometry = false;
         this.NeedMotion = false;
@@ -254,19 +255,21 @@ export class Composer {
         var forward = camera.Target.Sub(camera.Position).Normalize();
         this.HistoryValid = this.NeedMotion && this.PreviousFrame==frame-1 && this.chain==chain &&
             this.camera==camera && this.target==target && this.revision==chain.Revision && this.signature==key;
-        var values = projection.ToArray();
-        if (this.HistoryValid) {
-            if (this.oldPosition.Sub(camera.Position).Length()>math.Max(1,camera.Position.Sub(camera.Target).Length()*0.5) ||
-                this.oldForward.Dot(forward)<0.8) { this.HistoryValid = false; }
-            for (var i=0; i<16; i+=1) {
-                if (math.Abs(values[i]-this.oldProjection[i])>0.0001) { this.HistoryValid = false; }
+        if (this.NeedMotion) {
+            var values = projection.ToArray();
+            if (this.HistoryValid) {
+                if (this.oldPosition.Sub(camera.Position).Length()>math.Max(1,camera.Position.Sub(camera.Target).Length()*0.5) ||
+                    this.oldForward.Dot(forward)<0.8) { this.HistoryValid = false; }
+                for (var i=0; i<16; i+=1) {
+                    if (math.Abs(values[i]-this.oldProjection[i])>0.0001) { this.HistoryValid = false; }
+                }
             }
+            this.oldProjection = values;
         }
         this.PreviousFrame = -1;
         this.camera = camera;
         this.oldPosition = camera.Position;
         this.oldForward = forward;
-        this.oldProjection = values;
         this.chain = chain;
         this.revision = chain.Revision;
         this.signature = key;
@@ -274,8 +277,8 @@ export class Composer {
         if (!this.HistoryValid) { this.step = 0; }
         if (this.temporal) {
             this.step = this.step%8+1;
-            var jitter = math.Vec3.Create((2*Radical(this.step,2)-1)/w,(2*Radical(this.step,3)-1)/h,0);
-            this.Projection = math.Mat4.Translate(jitter).Mul(projection);
+            var jitter = linalg.Vec3.Create((2*Radical(this.step,2)-1)/w,(2*Radical(this.step,3)-1)/h,0);
+            this.Projection = linalg.Mat4.Translate(jitter).Mul(projection);
         } else { this.Clear(this.history); }
         return true;
     }
@@ -291,7 +294,7 @@ export class Composer {
             if (this.NeedGeometry) { d.SetTexture(1,this.info,this.NormalDepth.Texture); }
             if (extra!=null) { d.SetTexture(2,this.extra,extra); }
             if (aux!=null) { d.SetTexture(3,this.aux,aux); }
-            d.SetUniform(this.size,[1/input.Width,1/input.Height,input.Width,input.Height]);
+            d.SetUniform4(this.size,1/input.Width,1/input.Height,input.Width,input.Height);
             d.SetUniform(this.params,a);
             d.SetUniform(this.second,b);
             this.quad.Bind(d);
@@ -437,7 +440,7 @@ export class Composer {
         return buffer.Texture;
     }
 
-    def Resolve(view: math.Mat4, frame: number) {
+    def Resolve(view: linalg.Mat4, frame: number) {
         var input = this.Scene.Texture;
         if (this.chain.Output=="color" || this.chain.Output=="linear") {
             for (var i=0; i<this.chain.Passes.Length; i+=1) {

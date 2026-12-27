@@ -1,4 +1,5 @@
 import math;
+import linalg;
 import render;
 import rk from "../src/RenderKit";
 import map from "./Map";
@@ -85,9 +86,9 @@ export class WorldArt {
         var pool=this.platforms; var kind=0;
         if(contact) { pool=this.shadows; kind=1; }
         var m=pool.Next();
-        m.Position=math.Vec3.Create((left+right)/2,this.center-p.y+0.25+kind*0.1,(far+near)/2);
-        m.Scale=math.Vec3.Create(right-left,near-far,1);
-        m.Rotation=math.Vec3.Create(-math.Pi/2,0,0);
+        m.Position=linalg.Vec3.Create((left+right)/2,this.center-p.y+0.25+kind*0.1,(far+near)/2);
+        m.Scale=linalg.Vec3.Create(right-left,near-far,1);
+        m.Rotation=linalg.Vec3.Create(-math.Pi/2,0,0);
         var mat=m.Surface as rk.ShaderMaterial;
         mat.SetVec4("u_footprint",x,z,rx,rz);
         mat.SetVec4("u_penumbra",spread,density,kind);
@@ -113,14 +114,14 @@ export class WorldArt {
     def Body(frame:number,x:number,y:number,z:number,size:number,tint:core.Color=null) {
         var m=this.sprites.Next();
         var height=size*1.05;
-        m.Position=math.Vec3.Create(x,this.center-y+42*height,z);
-        m.Rotation=math.Vec3.Zero();
-        m.Scale=math.Vec3.Create(96*size,96*height,1);
+        m.Position=linalg.Vec3.Create(x,this.center-y+42*height,z);
+        m.Rotation=linalg.Vec3.Zero();
+        m.Scale=linalg.Vec3.Create(96*size,96*height,1);
         var mat=m.Surface as rk.ShaderMaterial;
         mat.AlphaMode="MASK";
         mat.Map=this.atlas; mat.SetVec4("u_cell",frame);
-        mat.Color=math.Vec3.One(); mat.Opacity=1;
-        if(tint!=null) { mat.Color=math.Vec3.Create(tint.R,tint.G,tint.B); }
+        mat.Color=linalg.Vec3.One(); mat.Opacity=1;
+        if(tint!=null) { mat.Color=linalg.Vec3.Create(tint.R,tint.G,tint.B); }
     }
 
     // Effects and icons face the camera at the depth of their anchor.
@@ -133,15 +134,15 @@ export class WorldArt {
         if(cx+width/2<0 || cx-width/2>640 || cy+height/2<0 || cy-height/2>360) { return; }
         var m=this.sprites.Next();
         var lift=(this.base-cy)*this.factor;
-        m.Position=math.Vec3.Create(this.cameraX+(cx-320)*this.factor,
+        m.Position=linalg.Vec3.Create(this.cameraX+(cx-320)*this.factor,
             this.center-this.y+lift*this.cs,this.z-lift*this.sn);
-        m.Rotation=math.Vec3.Create(-this.pitch,0,0);
-        m.Scale=math.Vec3.Create(width*this.factor,height*this.factor,1);
+        m.Rotation=linalg.Vec3.Create(-this.pitch,0,0);
+        m.Scale=linalg.Vec3.Create(width*this.factor,height*this.factor,1);
         var mat=m.Surface as rk.ShaderMaterial;
         mat.AlphaMode="BLEND";
         mat.Map=this.atlas; if(frame<0) { mat.Map=this.halo; }
         mat.SetVec4("u_cell",frame);
-        mat.Color=math.Vec3.One(); mat.Opacity=1;
-        if(tint!=null) { mat.Color=math.Vec3.Create(tint.R,tint.G,tint.B); mat.Opacity=tint.A; }
+        mat.Color=linalg.Vec3.One(); mat.Opacity=1;
+        if(tint!=null) { mat.Color=linalg.Vec3.Create(tint.R,tint.G,tint.B); mat.Opacity=tint.A; }
     }
 }

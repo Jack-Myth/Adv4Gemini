@@ -1,6 +1,7 @@
 import json;
 import render;
 import math;
+import linalg;
 import geo from "./Geometry";
 import cam from "./Camera";
 
@@ -16,11 +17,11 @@ export def List(o: object, key: string): Array {
 export def Object(o: object, key: string): object {
     return json.GetOrDefault(o,key,object()) as object;
 }
-export def Vector(o: object, key: string, fallback: math.Vec3) {
+export def Vector(o: object, key: string, fallback: linalg.Vec3) {
     var v = List(o,key);
     if (v.Length == 0) { return fallback; }
     if (v.Length != 3) { throw Error("expected glTF VEC3 "+key); }
-    return math.Vec3.Create(v[0] as number,v[1] as number,v[2] as number);
+    return linalg.Vec3.Create(v[0] as number,v[1] as number,v[2] as number);
 }
 
 export def SetUV(rows: Array<number>, slot: number, uv: number, x: number, y: number, angle: number, sx: number, sy: number) {
@@ -220,11 +221,11 @@ export class Assets {
     }
 }
 
-export def Camera(data: object, world: math.Mat4) {
+export def Camera(data: object, world: linalg.Mat4) {
     var c = cam.Camera();
-    c.Position = world.TransformPoint(math.Vec3.Zero());
-    c.Up = world.TransformDirection(math.Vec3.UnitY()).Normalize();
-    c.Target = c.Position.Sub(world.TransformDirection(math.Vec3.UnitZ()).Normalize());
+    c.Position = world.TransformPoint(linalg.Vec3.Zero());
+    c.Up = world.TransformDirection(linalg.Vec3.UnitY()).Normalize();
+    c.Target = c.Position.Sub(world.TransformDirection(linalg.Vec3.UnitZ()).Normalize());
     var kind = data.type as string;
     var params = data[kind] as object;
     c.Near = params.znear as number;

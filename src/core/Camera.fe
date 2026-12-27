@@ -1,18 +1,19 @@
 import math;
+import linalg;
 import window;
 
 // Feather's projection matrices map Z to [-1,1]. Other backends need z' = (z+w)/2.
-var depth01 = math.Mat4.FromArray([1,0,0,0, 0,1,0,0, 0,0,0.5,0, 0,0,0.5,1]);
+var depth01 = linalg.Mat4.FromArray([1,0,0,0, 0,1,0,0, 0,0,0.5,0, 0,0,0.5,1]);
 
 export class Camera {
-    var Position: math.Vec3;
-    var Target: math.Vec3;
-    var Up: math.Vec3;
+    var Position: linalg.Vec3;
+    var Target: linalg.Vec3;
+    var Up: linalg.Vec3;
 
     def Camera() {
-        this.Position = math.Vec3.Create(0, 0, 5);
-        this.Target = math.Vec3.Zero();
-        this.Up = math.Vec3.UnitY();
+        this.Position = linalg.Vec3.Create(0, 0, 5);
+        this.Target = linalg.Vec3.Zero();
+        this.Up = linalg.Vec3.UnitY();
     }
 
     var Aspect = 0;
@@ -21,19 +22,19 @@ export class Camera {
     var Fov = 45;
     var OrthoHeight = 0;
 
-    def View() { return math.Mat4.LookAt(this.Position, this.Target, this.Up); }
+    def View() { return linalg.Mat4.LookAt(this.Position, this.Target, this.Up); }
 
     def Projection(aspect: number, homogeneousDepth: bool) {
         if (this.Aspect != 0) { aspect = this.Aspect; }
         if (aspect <= 0 || (this.OrthoHeight == 0 && this.Near <= 0) || this.Far <= this.Near || this.OrthoHeight < 0) {
             throw Error("invalid camera frustum");
         }
-        var p: math.Mat4;
+        var p: linalg.Mat4;
         if (this.OrthoHeight > 0) {
             var h = this.OrthoHeight * 0.5;
-            p = math.Mat4.Ortho(-h*aspect, h*aspect, -h, h, this.Near, this.Far);
+            p = linalg.Mat4.Ortho(-h*aspect, h*aspect, -h, h, this.Near, this.Far);
         } else {
-            p = math.Mat4.Perspective(math.Radians(this.Fov), aspect, this.Near, this.Far);
+            p = linalg.Mat4.Perspective(math.Radians(this.Fov), aspect, this.Near, this.Far);
         }
         if (homogeneousDepth) { return p; }
         return depth01.Mul(p);
@@ -56,7 +57,7 @@ export class Orbit {
         var yaw = math.Atan2(v.X, v.Z) - dx * 0.007;
         var pitch = math.Clamp(math.Asin(math.Clamp(v.Y/r,-1,1)) + dy * 0.007, -1.54, 1.54);
         var h = r * math.Cos(pitch);
-        c.Position = c.Target.Add(math.Vec3.Create(h*math.Sin(yaw), r*math.Sin(pitch), h*math.Cos(yaw)));
+        c.Position = c.Target.Add(linalg.Vec3.Create(h*math.Sin(yaw), r*math.Sin(pitch), h*math.Cos(yaw)));
     }
 
     def Zoom(delta: number) {

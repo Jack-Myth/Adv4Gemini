@@ -1,21 +1,22 @@
 import math;
+import linalg;
 import render;
 import geo from "./Geometry";
 import lighting from "./Lighting";
 
 // One 48-byte instance record for a pixel point, a segment or a camera-facing quad.
 export class Particle {
-    var Position: math.Vec3;
-    var End: math.Vec3;
-    var Color: math.Vec3;
+    var Position: linalg.Vec3;
+    var End: linalg.Vec3;
+    var Color: linalg.Vec3;
     var Size: number;
     var Opacity: number;
     var Rotation: number;
-    var Velocity: math.Vec3;
+    var Velocity: linalg.Vec3;
     var Lifetime: number;
     var Age: number;
 
-    def Particle(p: math.Vec3, color: math.Vec3, opacity: number, size: number) {
+    def Particle(p: linalg.Vec3, color: linalg.Vec3, opacity: number, size: number) {
         this.Position = p;
         this.End = p;
         this.Color = color;
@@ -29,9 +30,9 @@ export class Particle {
         var p = this.Position;
         var q = this.End;
         var c = this.Color;
-        math.Vec4.Create(p.X,p.Y,p.Z,this.Size).WriteToBuffer(bytes,offset);
-        math.Vec4.Create(q.X,q.Y,q.Z,this.Rotation).WriteToBuffer(bytes,offset+16);
-        math.Vec4.Create(c.X,c.Y,c.Z,a).WriteToBuffer(bytes,offset+32);
+        linalg.Vec4.Create(p.X,p.Y,p.Z,this.Size).WriteToBuffer(bytes,offset);
+        linalg.Vec4.Create(q.X,q.Y,q.Z,this.Rotation).WriteToBuffer(bytes,offset+16);
+        linalg.Vec4.Create(c.X,c.Y,c.Z,a).WriteToBuffer(bytes,offset+32);
     }
 }
 
@@ -52,7 +53,7 @@ export class Pass {
         this.pipelines.SetLength(18);
     }
 
-    def Draw(kind: string, blend: string, depth: bool, soft: bool, map: render.Texture, world: math.Mat4,
+    def Draw(kind: string, blend: string, depth: bool, soft: bool, map: render.Texture, world: linalg.Mat4,
              count: number, data: ByteBuffer) {
         var d = this.device;
         if (this.shader==null) {
@@ -81,7 +82,7 @@ export class Pass {
         this.quad.Bind(d,0,indices);
         d.SetTransform(world);
         d.SetPipeline(this.pipelines[slot]);
-        d.SetUniform(this.params,[mode,mix,fade,0]);
+        d.SetUniform4(this.params,mode,mix,fade,0);
         d.SetTexture(0,this.sampler,map);
         d.DrawInstanced(count,48,data);
     }

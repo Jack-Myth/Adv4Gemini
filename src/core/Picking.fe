@@ -1,4 +1,5 @@
 import math;
+import linalg;
 import stdio;
 import geo from "./Geometry";
 import spatial from "./Bounds";
@@ -28,28 +29,28 @@ export class Viewport {
 }
 
 export class Ray {
-    var Origin: math.Vec3;
-    var Direction: math.Vec3;
+    var Origin: linalg.Vec3;
+    var Direction: linalg.Vec3;
     var Near: number;
     var Far: number;
-    var Eye: math.Vec3;
-    var Forward: math.Vec3;
-    var Right: math.Vec3;
-    var Up: math.Vec3;
+    var Eye: linalg.Vec3;
+    var Forward: linalg.Vec3;
+    var Right: linalg.Vec3;
+    var Up: linalg.Vec3;
 
-    def Orient(forward: math.Vec3, up: math.Vec3) {
+    def Orient(forward: linalg.Vec3, up: linalg.Vec3) {
         this.Forward = forward;
         this.Right = forward.Cross(up).Normalize();
         this.Up = this.Right.Cross(forward);
     }
 
-    def Ray(origin: math.Vec3, direction: math.Vec3, near = 0, far = 1e30) {
+    def Ray(origin: linalg.Vec3, direction: linalg.Vec3, near = 0, far = 1e30) {
         if (direction.Length()==0 || near<0 || near>far) { throw Error("invalid ray"); }
         this.Origin = origin;
         this.Eye = origin;
         this.Direction = direction.Normalize();
-        var up = math.Vec3.UnitY();
-        if (math.Abs(this.Direction.Y)>0.99) { up = math.Vec3.UnitZ(); }
+        var up = linalg.Vec3.UnitY();
+        if (math.Abs(this.Direction.Y)>0.99) { up = linalg.Vec3.UnitZ(); }
         this.Orient(this.Direction,up);
         this.Near = near;
         this.Far = far;
@@ -87,7 +88,7 @@ export def Screen(camera: cam.Camera, x: number, y: number, rect: Viewport): Ray
     var v = (y-rect.Top)/rect.Height;
     if (u<0 || u>=1 || v<0 || v>=1) { return null; }
     var inverse = camera.Projection(rect.Aspect,true).Mul(camera.View()).Inverse();
-    var start = inverse.TransformPoint(math.Vec3.Create(2*u-1,1-2*v,-1));
+    var start = inverse.TransformPoint(linalg.Vec3.Create(2*u-1,1-2*v,-1));
     var forward = camera.Target.Sub(camera.Position).Normalize();
     var origin = camera.Position;
     var axis = forward;
@@ -104,14 +105,14 @@ export def Screen(camera: cam.Camera, x: number, y: number, rect: Viewport): Ray
 export class Contact {
     var Distance: number;
     var FaceIndex: number;
-    var Barycentric: math.Vec3;
-    var UV: math.Vec2;
-    var Normal: math.Vec3;
+    var Barycentric: linalg.Vec3;
+    var UV: linalg.Vec2;
+    var Normal: linalg.Vec3;
     def Contact(limit: number) { this.Distance = limit; this.FaceIndex = -1; }
 }
 
 def Read3(b: stdio.IO.ByteBufferView, offset: number) {
-    return math.Vec3.Create(b.GetFloat32(offset),b.GetFloat32(offset+4),b.GetFloat32(offset+8));
+    return linalg.Vec3.Create(b.GetFloat32(offset),b.GetFloat32(offset+4),b.GetFloat32(offset+8));
 }
 
 // World-space positions keep distances comparable across nonuniform instance
@@ -121,15 +122,15 @@ export class Triangles {
     private var indices: stdio.IO.ByteBufferView;
     private var morph: stdio.IO.ByteBufferView;
     private var weights: Array<number> = [];
-    private var bones: Array<math.Mat4> = [];
+    private var bones: Array<linalg.Mat4> = [];
     private var stride: number;
     private var count: number;
     private var wide: bool;
     private var first: number;
     private var end: number;
-    private var points: Array<math.Vec3> = [];
+    private var points: Array<linalg.Vec3> = [];
 
-    def Triangles(g: geo.Geometry, first: number, count: number, weights: Array<number>, bones: Array<math.Mat4>) {
+    def Triangles(g: geo.Geometry, first: number, count: number, weights: Array<number>, bones: Array<linalg.Mat4>) {
         this.vertices = stdio.IO.ByteBufferView.New(g.Vertices);
         this.stride = g.Format.Stride;
         this.count = g.Vertices.Length/this.stride;
@@ -151,7 +152,7 @@ export class Triangles {
         return this.indices.GetUInt16(i*2);
     }
 
-    private def Position(i: number, world: math.Mat4) {
+    private def Position(i: number, world: linalg.Mat4) {
         if (this.points[i]!=null) { return this.points[i]; }
         var offset = i*this.stride;
         var p = Read3(this.vertices,offset);
@@ -160,7 +161,7 @@ export class Triangles {
         }
         if (this.bones.Length==0) { p = world.TransformPoint(p); }
         else {
-            var value = math.Vec3.Zero();
+            var value = linalg.Vec3.Zero();
             for (var j=0; j<8; j+=1) {
                 var k = offset+72+math.Floor(j/4)*32+(j%4)*4;
                 var w = this.vertices.GetFloat32(k+16);
@@ -177,10 +178,10 @@ export class Triangles {
 
     private def UV(i: number) {
         var k = this.stride*i+24;
-        return math.Vec2.Create(this.vertices.GetFloat32(k),this.vertices.GetFloat32(k+4));
+        return linalg.Vec2.Create(this.vertices.GetFloat32(k),this.vertices.GetFloat32(k+4));
     }
 
-    def Trace(ray: Ray, world: math.Mat4, winding: number, limit: number, all: bool) {
+    def Trace(ray: Ray, world: linalg.Mat4, winding: number, limit: number, all: bool) {
         var hits: Array<Contact> = [];
         this.points.SetLength(0);
         this.points.SetLength(this.count);
@@ -207,7 +208,7 @@ export class Triangles {
             if (all || hits.Length==0) { hits.Add(hit); }
             hit.Distance = t;
             hit.FaceIndex = math.Floor(index/3);
-            hit.Barycentric = math.Vec3.Create(1-u-v,u,v);
+            hit.Barycentric = linalg.Vec3.Create(1-u-v,u,v);
             hit.UV = this.UV(i).Scale(1-u-v).Add(this.UV(j).Scale(u)).Add(this.UV(k).Scale(v));
             hit.Normal = ab.Cross(ac).Normalize().Scale(math.Sign(det));
         }
@@ -217,7 +218,7 @@ export class Triangles {
 
 // Minimize distance between the finite ray interval and a finite segment.
 // The degenerate case also handles points.
-export def Segment(ray: Ray, a: math.Vec3, b: math.Vec3, threshold: number) {
+export def Segment(ray: Ray, a: linalg.Vec3, b: linalg.Vec3, threshold: number) {
     var edge = b.Sub(a);
     var origin = a.Sub(ray.Origin);
     var along = edge.Dot(ray.Direction);
@@ -236,7 +237,7 @@ export def Segment(ray: Ray, a: math.Vec3, b: math.Vec3, threshold: number) {
 }
 
 // Match the view-space quad expansion and rotation in Primitive.hlsl.
-export def Billboard(ray: Ray, center: math.Vec3, width: number, height: number, angle: number): Contact {
+export def Billboard(ray: Ray, center: linalg.Vec3, width: number, height: number, angle: number): Contact {
     var denom = ray.Direction.Dot(ray.Forward);
     if (width<=0 || height<=0 || math.Abs(denom)<1e-8) { return null; }
     var t = center.Sub(ray.Origin).Dot(ray.Forward)/denom;
@@ -251,6 +252,6 @@ export def Billboard(ray: Ray, center: math.Vec3, width: number, height: number,
     if (u<0 || u>1 || v<0 || v>1) { return null; }
     var hit = Contact(t);
     hit.Normal = ray.Forward.Scale(-1);
-    hit.UV = math.Vec2.Create(u,v);
+    hit.UV = linalg.Vec2.Create(u,v);
     return hit;
 }

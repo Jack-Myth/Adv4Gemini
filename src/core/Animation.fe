@@ -1,26 +1,27 @@
 import math;
+import linalg;
 import gltf from "./Gltf";
 
 // Static transformations and animation tracks operate on the same node.
 export class Transform {
     var Weights: Array<number> = [];
-    var Matrix: math.Mat4;
-    var Quaternion: math.Quat;
-    var Position: math.Vec3;
-    var Rotation: math.Vec3;
-    var Scale: math.Vec3;
+    var Matrix: linalg.Mat4;
+    var Quaternion: linalg.Quat;
+    var Position: linalg.Vec3;
+    var Rotation: linalg.Vec3;
+    var Scale: linalg.Vec3;
 
     def Transform() {
-        this.Position = math.Vec3.Zero();
-        this.Rotation = math.Vec3.Zero();
-        this.Scale = math.Vec3.One();
+        this.Position = linalg.Vec3.Zero();
+        this.Rotation = linalg.Vec3.Zero();
+        this.Scale = linalg.Vec3.One();
     }
 
     def LocalMatrix() {
         var r = this.Rotation;
-        var rotation = math.Quat.FromEuler(r.X,r.Y,r.Z);
+        var rotation = linalg.Quat.FromEuler(r.X,r.Y,r.Z);
         if (this.Quaternion != null) { rotation = rotation.Mul(this.Quaternion); }
-        var local = math.Mat4.TRS(this.Position,rotation,this.Scale);
+        var local = linalg.Mat4.TRS(this.Position,rotation,this.Scale);
         if (this.Matrix != null) { return local.Mul(this.Matrix); }
         return local;
     }
@@ -33,9 +34,9 @@ class Track {
     private var times: Array<number> = [];
     private var values: Array<number> = [];
     private var width = 3;
-    private var restVector: math.Vec3;
+    private var restVector: linalg.Vec3;
     private var restWeights: Array<number> = [];
-    private var restRotation: math.Quat;
+    private var restRotation: linalg.Quat;
 
     def Track(node: Transform, path: string, mode: string, times: Array<number>, values: Array<number>) {
         if (mode != "LINEAR" && mode != "STEP" && mode != "CUBICSPLINE") {
@@ -82,7 +83,7 @@ class Track {
     }
 
     private def QuaternionAt(i: number) {
-        return math.Quat.Create(this.values[i],this.values[i+1],this.values[i+2],this.values[i+3]).Normalize();
+        return linalg.Quat.Create(this.values[i],this.values[i+1],this.values[i+2],this.values[i+3]).Normalize();
     }
 
     private def Component(i: number, u: number, dt: number) {
@@ -96,25 +97,25 @@ class Track {
              + this.values[i+3*k]*u*u*(1+2*v)-this.values[i+2*k]*dt*u*u*v;
     }
 
-    private def ApplyRotation(value: math.Quat, alpha: number, additive: bool) {
+    private def ApplyRotation(value: linalg.Quat, alpha: number, additive: bool) {
         if (additive) {
             var rest = this.restRotation;
-            if (rest==null) { rest = math.Quat.Identity(); }
+            if (rest==null) { rest = linalg.Quat.Identity(); }
             var current = this.target.Quaternion;
-            if (current==null) { current = math.Quat.Identity(); }
+            if (current==null) { current = linalg.Quat.Identity(); }
             var delta = rest.Inverse().Mul(value).Normalize();
-            this.target.Quaternion = current.Mul(math.Quat.Identity().Slerp(delta,alpha)).Normalize();
+            this.target.Quaternion = current.Mul(linalg.Quat.Identity().Slerp(delta,alpha)).Normalize();
             return;
         }
         if (alpha < 1) {
             var from = this.target.Quaternion;
-            if (from == null) { from = math.Quat.Identity(); }
+            if (from == null) { from = linalg.Quat.Identity(); }
             value = from.Slerp(value,alpha);
         }
         this.target.Quaternion = value;
     }
 
-    def Sample(time: number, alpha: number, additive = false, extract = false): math.Vec3 {
+    def Sample(time: number, alpha: number, additive = false, extract = false): linalg.Vec3 {
         if (alpha <= 0) { return null; }
         // Find the last key at or before time, clamping each channel independently.
         var left = 0;
@@ -146,9 +147,9 @@ class Track {
             var y = this.Component(offset+1,u,dt);
             var z = this.Component(offset+2,u,dt);
             if (this.path == "rotation") {
-                this.ApplyRotation(math.Quat.Create(x,y,z,this.Component(offset+3,u,dt)).Normalize(),alpha,additive);
+                this.ApplyRotation(linalg.Quat.Create(x,y,z,this.Component(offset+3,u,dt)).Normalize(),alpha,additive);
             } else {
-                var value = math.Vec3.Create(x,y,z);
+                var value = linalg.Vec3.Create(x,y,z);
                 if (extract) { return value; }
                 var translation = this.path=="translation";
                 var current = this.target.Scale;
@@ -284,7 +285,7 @@ class Action {
     }
 
     var Ended = false;
-    var Displacement: math.Vec3;
+    var Displacement: linalg.Vec3;
 
     def Advance(step: number, events: Array<PlaybackEvent>, root: Transform, emit: bool) {
         var duration = this.Source.Duration;
@@ -301,7 +302,7 @@ class Action {
             this.Time = math.Clamp(t,0,duration);
         }
         if (root!=null) {
-            this.Displacement = math.Vec3.Zero();
+            this.Displacement = linalg.Vec3.Zero();
             var track = this.Source.Translation(root);
             if (track!=null) {
                 this.Displacement = track.Sample(this.Time,1,false,true).Sub(track.Sample(before,1,false,true));
@@ -354,13 +355,13 @@ class Channel {
 export class Layer {
     var Additive = false;
     var Root: Transform;
-    var RootDelta: math.Vec3;
-    def Layer() { this.RootDelta = math.Vec3.Zero(); }
+    var RootDelta: linalg.Vec3;
+    def Layer() { this.RootDelta = linalg.Vec3.Zero(); }
     var Events: Array<PlaybackEvent> = [];
 
     def BeginStep() {
         this.Events.SetLength(0);
-        this.RootDelta = math.Vec3.Zero();
+        this.RootDelta = linalg.Vec3.Zero();
     }
     var Playing = false;
     var Speed = 1;
